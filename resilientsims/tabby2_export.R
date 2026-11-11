@@ -82,24 +82,11 @@ TABBY2_NOTES <- c(
   "tb_tx_comps (TB treatment completions) is excluded: the model fills it as diagnoses x a monthly completion rate (~0.111), not a completion probability; the same defect is present in PPML's shipped US data.",
   "Comparison modes are computed in the front end from these absolute values; both percentage modes are ratios (base case = 100).")
 
-#' Display label for a location code, from the state or county registry.
+#' Display label for a location code: its name, followed by its state's USPS
+#' code when the location gives one.
 location_label <- function(loc) {
-  # counties carry their state as a suffix; checked first because model_load()
-  # registers the county in the state table, where it then looks like a state
-  county_file <- system.file("extdata", "county_ID.csv", package = "MITUS")
-  if (nzchar(county_file)) {
-    counties <- read.csv(county_file, stringsAsFactors = FALSE)
-    k <- which(counties$Code == loc)
-    if (length(k) > 0) {
-      stateID <- as.data.frame(get_stateID(), stringsAsFactors = FALSE)
-      idx <- which(as.integer(as.character(stateID$FIPS)) ==
-                     as.integer(counties$StateFIPS[k[1]]))
-      suffix <- if (length(idx) > 0) paste0(", ", as.character(stateID$USPS[idx[1]])) else ""
-      return(paste0(counties$Name[k[1]], suffix))
-    }
-  }
   info <- resolve_location(loc)
-  if (is.null(info)) loc else info$name
+  if (is.null(info$state)) info$name else paste0(info$name, ", ", info$state)
 }
 
 #' Measure values by age group and nativity for one parameter set's
