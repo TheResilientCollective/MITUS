@@ -11,7 +11,8 @@ weight_mort(loc)
 }
 \value{
 matrix of yearly mortality rates, one row per year, named by year,
-  and one column per age group
+  and one column per age group; NULL for a location that is not a state and
+  has no life table
 }
 \description{
 For the US, the national death counts over the national population in each

@@ -11,7 +11,8 @@ age_group_rows <- list(1:5, 6:15, 16:25, 26:35, 36:45, 46:55, 56:65, 66:75, 76:8
 #' @name weight_mort
 #' @param loc location code
 #' @return matrix of yearly mortality rates, one row per year, named by year,
-#'   and one column per age group
+#'   and one column per age group; NULL for a location that is not a state and
+#'   has no life table
 #' @export
 weight_mort <- function(loc) {
   popdist <- national_by_age("US/US_PopCountsByAge.rds")
@@ -22,7 +23,11 @@ weight_mort <- function(loc) {
       colSums(death_age[rows, years]) / colSums(popdist[rows, years])
     }))
   }
-  life_table <- as.matrix(location_life_table(loc))
+  life_table <- location_life_table(loc)
+  if (is.null(life_table)) {
+    return(NULL)
+  }
+  life_table <- as.matrix(life_table)
   life_years <- colnames(life_table)
   if (!all(life_years %in% colnames(popdist))) {
     stop("The life table for ", loc, " covers years without national population data",
@@ -36,10 +41,11 @@ weight_mort <- function(loc) {
 
 #' Mortality rates by single year of age and year for a state or county
 #'
-#' Read from the location's own life table file if it has one, otherwise from
-#' the all-state life tables.
+#' Read from the location's own life table file if it has one, otherwise, for a
+#' state, from the all-state life tables.
 #'
-#' @return data frame with one column per year
+#' @return data frame with one column per year, or NULL for a location that is
+#'   not a state and has no life table file
 #' @noRd
 location_life_table <- function(loc) {
   loc_file <- find_loc_file(loc, "SingleYearLifeTable", data_dir = get_data_dir(),
@@ -48,6 +54,9 @@ location_life_table <- function(loc) {
     return(readRDS(loc_file)[, -1])
   }
   index <- which(as.data.frame(get_stateID())$USPS == loc)
+  if (length(index) == 0) {
+    return(NULL)
+  }
   readRDS(system.file("ST/ST_SingleYearLifeTable.rds", package = "MITUS"))[[index]][, -1]
 }
 

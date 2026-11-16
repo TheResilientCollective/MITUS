@@ -165,6 +165,28 @@ test_that("mortality through 2100 is used as given beyond the life table years",
   expect_equal(legacy[year_to_idx(2017), ], given[year_to_idx(2016), ] * (1 - mortality_declines))
 })
 
+test_that("a county without a life table uses its mortality input, forecast after its data", {
+  expect_null(location_life_table("ZZ"))
+  rates <- matrix(seq_len(75 * 11) / 1e4, 75, 11)
+  mortality <- cbind(1950:2024, rates)
+  series <- location_mortality("ZZ", mortality)
+  expect_identical(attr(series, "input_through"), 2024L)
+  expect_identical(series[seq_len(75), ], rates)
+  expect_equal(series[year_to_idx(2025), ], rates[75, ] * (1 - mortality_declines))
+})
+
+test_that("mortality with a missing rate before its last year stops", {
+  mortality <- cbind(1950:2024, matrix(0.01, 75, 11))
+  mortality[c(51, 61), 11] <- NA
+  expect_error(location_mortality("ZZ", mortality),
+               "Background mortality for ZZ lacks rates for some age groups in 2000, 2010")
+  local_mocked_bindings(weight_mort = function(loc) {
+    matrix(c(rep(0.01, 9), NA, 0.2), 1, 11, byrow = TRUE, dimnames = list("2020", NULL))
+  })
+  mortality <- cbind(1950:2100, matrix(0.01, 151, 11))
+  expect_error(location_mortality("ZZ", mortality), "in 2020")
+})
+
 test_that("a location's own model input file is used as given", {
   local_model_load("CA")
   own <- build_input_series("CA", Inputs, legacy = FALSE)

@@ -14,7 +14,8 @@
 #   for that input.
 # - Background mortality takes its rates from the location's life table for
 #   the years the life table covers, in place of the input's rates for those
-#   years.
+#   years. A location that is not a state needs no life table; without one,
+#   its input's rates are used.
 # - The package's own state and national model input files hold PPML's
 #   forecasts after their data. For these files only, mortality and
 #   immigration are used through the years in legacy_input_through, and later
@@ -202,9 +203,11 @@ immigration_age_dist <- function(age_dist) {
 #' Build a location's yearly background mortality rates, 1950 to 2100
 #'
 #' Takes the input's mortality table and replaces the years covered by
-#' \code{weight_mort(loc)} with its weighted rates. Uses the result through
+#' \code{weight_mort(loc)} with its weighted rates; a location without a life
+#' table keeps the input's rates. Uses the result through
 #' \code{through}, or through its last year when \code{through} is NULL, and
-#' forecasts any later years by \code{forecast_mortality}.
+#' forecasts any later years by \code{forecast_mortality}. Stops when a year
+#' before then lacks a rate for any age group.
 #'
 #' @param loc location code
 #' @param mortality the input's mortality table: a year column, then one column
@@ -219,9 +222,17 @@ location_mortality <- function(loc, mortality, through = NULL) {
   rates <- matrix(NA_real_, length(all_years), ncol(mortality) - 1)
   rates[match(as.integer(mortality[, 1]), all_years), ] <- mortality[, -1]
   weighted <- weight_mort(loc)
-  rates[year_to_idx(as.integer(rownames(weighted))), ] <- weighted
-  last <- max(all_years[stats::complete.cases(rates)])
+  if (!is.null(weighted)) {
+    rates[year_to_idx(as.integer(rownames(weighted))), ] <- weighted
+  }
+  complete <- stats::complete.cases(rates)
+  last <- max(all_years[complete])
   if (!is.null(through)) last <- min(last, through)
+  used <- seq_len(year_to_idx(last))
+  if (!all(complete[used])) {
+    stop("Background mortality for ", loc, " lacks rates for some age groups in ",
+         toString(all_years[used][!complete[used]]), call. = FALSE)
+  }
   if (last < input_series_end_year) {
     rates <- forecast_mortality(rates, last + 1)
   }
