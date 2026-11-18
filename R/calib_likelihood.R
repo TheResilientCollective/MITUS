@@ -214,10 +214,11 @@ calib_params <- function(par, setup) {
 
 #' Apply the 2020 pandemic adjustments to the model parameters
 #'
-#' Diagnosis and transmission are reduced from March 2020 through 2021, then
-#' return linearly to their February 2020 values over 2022-2023. The relative
-#' risk of TB death is \code{CaseFat} from March 2020 through 2021, then falls
-#' linearly to 1 over 2022-2023.
+#' Multiplies diagnosis by 1 - \code{Dxt} and transmission by 1 - \code{Trans}
+#' from March 2020 through 2021. Over 2022-2023 each multiplier rises linearly
+#' to 1, so both series end the recovery on their own unadjusted values. The
+#' relative risk of TB death is \code{CaseFat} from March 2020 through 2021,
+#' then falls linearly to 1 over 2022-2023.
 #'
 #' @param prms model parameters from \code{param_init}, with monthly series
 #' @param adjustments named adjustments \code{Dxt}, \code{Trans} and
@@ -228,21 +229,12 @@ calib_params <- function(par, setup) {
 apply_pandemic_2020 <- function(prms, adjustments = pandemic_2020) {
   lockdown <- year_month_to_idx(2020, 3):year_month_to_idx(2021, 12)
   recovery <- year_month_to_idx(2022, 1):year_month_to_idx(2023, 12)
-  pre_pandemic <- year_month_to_idx(2020, 2)
-  last_lockdown <- year_month_to_idx(2021, 12)
-  prms$rDxt[lockdown, ] <- prms$rDxt[lockdown, ] -
-    prms$rDxt[lockdown, ] * adjustments[["Dxt"]]
-  prms$NixTrans[lockdown] <- 1 - adjustments[["Trans"]]
-  for (group in seq_len(ncol(prms$rDxt))) {
-    prms$rDxt[recovery, group] <- seq(
-      prms$rDxt[last_lockdown, group], prms$rDxt[pre_pandemic, group],
-      length.out = length(recovery)
-    )
+  pandemic <- c(lockdown, recovery)
+  multiplier <- function(reduction) {
+    c(rep(1 - reduction, length(lockdown)), seq(1 - reduction, 1, length.out = length(recovery)))
   }
-  prms$NixTrans[recovery] <- seq(
-    prms$NixTrans[last_lockdown], prms$NixTrans[pre_pandemic],
-    length.out = length(recovery)
-  )
+  prms$rDxt[pandemic, ] <- prms$rDxt[pandemic, ] * multiplier(adjustments[["Dxt"]])
+  prms$NixTrans[pandemic] <- prms$NixTrans[pandemic] * multiplier(adjustments[["Trans"]])
   rr_mu <- rep(1, year_month_to_idx(2100, 12))
   rr_mu[c(lockdown, recovery)] <- c(
     rep(adjustments[["CaseFat"]], length(lockdown)),

@@ -46,6 +46,19 @@ test_that("the 2020 pandemic adjusts diagnosis, transmission and TB mortality", 
   expect_identical(adjusted$rDxt[, 3], adjusted$rDxt[, 1])
 })
 
+test_that("the 2020 pandemic diagnosis recovers to its own curve", {
+  month <- function(year, m) year_month_to_idx(year, m)
+  rdxt <- seq(1, 2, length.out = month(2100, 12))
+  prms <- list(rDxt = matrix(rdxt, ncol = 1), NixTrans = rep(1, month(2100, 12)))
+  adjusted <- apply_pandemic_2020(prms)$rDxt[, 1]
+  recovery <- month(2022, 1):month(2023, 12)
+
+  expect_equal(adjusted[recovery], rdxt[recovery] * seq(1 - 0.3707595, 1, length.out = 24))
+  expect_identical(adjusted[month(2023, 12)], rdxt[month(2023, 12)])
+  expect_identical(adjusted[-c(month(2020, 3):month(2023, 12))],
+                   rdxt[-c(month(2020, 3):month(2023, 12))])
+})
+
 test_that("the 2020 pandemic adjustments can be given", {
   month <- year_month_to_idx(2021, 1)
   prms <- list(rDxt = matrix(2, year_month_to_idx(2100, 12), 1),
