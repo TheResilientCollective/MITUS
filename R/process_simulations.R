@@ -20,13 +20,16 @@
 #'@param par2020 the 2020 pandemic adjustments: the fractional reductions in
 #'  immigration (Immig), diagnosis (Dxt) and transmission (Trans) from March 2020
 #'  through 2021, and the relative risk of TB death over that period (CaseFat),
-#'  each returning to its February 2020 level over 2022-2023
+#'  each returning to no adjustment over 2022-2023. NULL takes each parameter
+#'  set's own adjustments: the national reductions in diagnosis and transmission
+#'  multiplied by its \code{TunPandemic} and a relative risk of TB death of 1, or
+#'  the national adjustments when it has no \code{TunPandemic}
 #'@return results data frame of output
 #'@export
 OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950, endyr=2050,
                          Int1=0,Int2=0,Int3=0,Int4=0,Int5=0,Scen1=0,Scen2=0,Scen3=0,
                          prg_chng=def_prgchng(Par[1,]), ttt_list=def_ttt(), care_cascade = def_care_cascade(),
-                         par2020 = pandemic_2020)
+                         par2020 = NULL)
 {
   if(min(dim(as.data.frame(ParMatrix)))==1) {
     Par1 <- as.numeric(ParMatrix);
@@ -45,6 +48,9 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
   Scen2 <<- Scen2;
   Scen3 <<- Scen3;
 
+  if (is.null(par2020)) {
+    par2020 <- pandemic_adjustments(P)
+  }
   names(par2020) <- names(pandemic_2020)
   prms <- param_init(P, loc, Int1, Int2, Int3, Int4, Int5, Scen1, Scen2, Scen3, prg_chng, ttt_list,
                      immig = par2020[["Immig"]])
@@ -104,12 +110,15 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
 #'@param par2020 the 2020 pandemic adjustments: the fractional reductions in
 #'  immigration (Immig), diagnosis (Dxt) and transmission (Trans) from March 2020
 #'  through 2021, and the relative risk of TB death over that period (CaseFat),
-#'  each returning to its February 2020 level over 2022-2023
+#'  each returning to no adjustment over 2022-2023. NULL takes each parameter
+#'  set's own adjustments: the national reductions in diagnosis and transmission
+#'  multiplied by its \code{TunPandemic} and a relative risk of TB death of 1, or
+#'  the national adjustments when it has no \code{TunPandemic}
 #'@return out outputs
 #'@export
 OutputsInt <- function(loc, ParMatrix, n_cores = 1, output_month = 11, startyr = 1950,
                        endyr = 2050, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0,
-                       Scen1 = 0, Scen2 = 0, Scen3 = 0, prg_chng, ttt_list, par2020 = pandemic_2020,
+                       Scen1 = 0, Scen2 = 0, Scen3 = 0, prg_chng, ttt_list, par2020 = NULL,
                        care_cascade = def_care_cascade()) {
   if(min(dim(as.data.frame(ParMatrix)))==1) {
     out <- OutputsZint(samp_i=1,ParMatrix=ParMatrix,loc=loc, output_month = output_month, endyr=endyr,Int1=Int1,Int2=Int2,Int3=Int3,Int4=Int4,Int5=Int5,Scen1=Scen1,Scen2=Scen2,Scen3=Scen3, prg_chng=prg_chng, ttt_list=ttt_list, par2020 = par2020, care_cascade = care_cascade)

@@ -9,11 +9,30 @@ locs_without_homeless_cases <- c("RI", "ID", "NH", "VT", "WY")
 # Locations whose US-born case trend target is set in place of the data's.
 fixed_usb_trend <- c(ND = -0.1)
 
-# Adjustments for the 2020 pandemic: the fractional reductions in immigration,
-# diagnosis and transmission from March 2020 through 2021, and the relative risk
-# of TB death over that period. They are the national values the projections in
-# OutputsZint also apply.
+# National adjustments for the 2020 pandemic: the fractional reductions in
+# immigration, diagnosis and transmission from March 2020 through 2021, and the
+# relative risk of TB death over that period.
 pandemic_2020 <- c(Immig = 0.4232265, Dxt = 0.3707595, Trans = 0.1984619, CaseFat = 1.1158255)
+
+#' 2020 pandemic adjustments for a parameter set
+#'
+#' Takes the national reductions in diagnosis and transmission multiplied by
+#' the parameter set's \code{TunPandemic}, the national immigration reduction,
+#' and a relative risk of TB death of 1. A parameter set without
+#' \code{TunPandemic} takes the national adjustments, \code{pandemic_2020}.
+#'
+#' @param p model parameter vector, named
+#' @return named adjustments \code{Immig}, \code{Dxt}, \code{Trans} and
+#'   \code{CaseFat}, as in \code{pandemic_2020}
+#' @noRd
+pandemic_adjustments <- function(p) {
+  if (!"TunPandemic" %in% names(p)) {
+    return(pandemic_2020)
+  }
+  scale <- p[["TunPandemic"]]
+  c(Immig = pandemic_2020[["Immig"]], Dxt = scale * pandemic_2020[["Dxt"]],
+    Trans = scale * pandemic_2020[["Trans"]], CaseFat = 1)
+}
 
 # The year whose outputs decide whether a simulation is valid. The importance
 # weights, and so the simulation, must reach it.
@@ -246,8 +265,9 @@ apply_pandemic_2020 <- function(prms, adjustments = pandemic_2020) {
 
 #' Simulate a location for calibration
 #'
-#' Applies the 2020 pandemic adjustments: \code{param_init} reduces immigration
-#' and \code{apply_pandemic_2020} makes the others. Besides the model
+#' Applies the parameter set's 2020 pandemic adjustments, from
+#' \code{pandemic_adjustments}: \code{param_init} reduces immigration and
+#' \code{apply_pandemic_2020} makes the others. Besides the model
 #' parameters, the simulation uses the package constants \code{can_go},
 #' \code{HRdist} and \code{dist_gen_v} to rebalance the population across risk
 #' groups. A message reports any rebalancing transition probability above 1.
@@ -261,9 +281,10 @@ apply_pandemic_2020 <- function(prms, adjustments = pandemic_2020) {
 #'   its state array \code{V1} has negative values
 #' @noRd
 simulate_calibration <- function(p, loc, calib_end_year) {
+  adjustments <- pandemic_adjustments(p)
   prms <- param_init(p, loc, prg_chng = def_prgchng(p), ttt_list = def_ttt(),
-                     immig = pandemic_2020[["Immig"]])
-  prms <- apply_pandemic_2020(prms)
+                     immig = adjustments[["Immig"]])
+  prms <- apply_pandemic_2020(prms, adjustments)
   trans_mat <- reblncd(
     mubt = prms[["mubt"]], can_go = can_go, RRmuHR = prms[["RRmuHR"]][2],
     RRmuRF = prms[["RRmuRF"]], HRdist = HRdist, dist_gen_v = dist_gen_v,

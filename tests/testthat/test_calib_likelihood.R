@@ -59,6 +59,22 @@ test_that("the 2020 pandemic diagnosis recovers to its own curve", {
                    rdxt[-c(month(2020, 3):month(2023, 12))])
 })
 
+test_that("TunPandemic scales the national diagnosis and transmission reductions", {
+  adjustments <- pandemic_adjustments(c(a = 1, TunPandemic = 0.5))
+  expect_equal(adjustments, c(Immig = 0.4232265, Dxt = 0.3707595 / 2,
+                              Trans = 0.1984619 / 2, CaseFat = 1))
+  expect_identical(pandemic_adjustments(c(a = 1)), pandemic_2020)
+})
+
+test_that("a TunPandemic of 0 leaves diagnosis, transmission and TB deaths unadjusted", {
+  n <- year_month_to_idx(2100, 12)
+  prms <- list(rDxt = matrix(seq(1, 2, length.out = n), ncol = 1), NixTrans = rep(1, n))
+  adjusted <- apply_pandemic_2020(prms, pandemic_adjustments(c(TunPandemic = 0)))
+  expect_identical(adjusted$rDxt, prms$rDxt)
+  expect_identical(adjusted$NixTrans, prms$NixTrans)
+  expect_identical(adjusted$RRmuTBPand, rep(1, n))
+})
+
 test_that("the 2020 pandemic adjustments can be given", {
   month <- year_month_to_idx(2021, 1)
   prms <- list(rDxt = matrix(2, year_month_to_idx(2100, 12), 1),
@@ -224,7 +240,7 @@ local_simulation <- function(change = identity, v1 = 1, env = parent.frame()) {
     param_init = function(...) list(RRmuHR = c(1, 1), ResNam = outputs),
     def_prgchng = function(...) NULL,
     def_ttt = function(...) NULL,
-    apply_pandemic_2020 = function(prms) prms,
+    apply_pandemic_2020 = function(prms, adjustments) prms,
     reblncd = function(...) matrix(0),
     cSim = function(...) {
       list(Outputs = change(matrix(1, 70, length(outputs))), V1 = array(v1, c(2, 2)))
@@ -243,17 +259,30 @@ test_that("a simulation with negative or missing 2017 outputs or state is invali
   expect_null(suppressMessages(simulate_calibration(1, "CA", 2019)))
 })
 
-test_that("calibration reduces 2020 immigration as the projections do", {
+test_that("calibration applies the parameter set's pandemic adjustments", {
   local_simulation()
   immig <- NULL
-  local_mocked_bindings(param_init = function(..., immig = 99) {
-    immig <<- immig
-    list(RRmuHR = c(1, 1), ResNam = func_ResNam())
-  })
-  simulate_calibration(1, "CA", 2019)
+  adjustments <- NULL
+  local_mocked_bindings(
+    param_init = function(..., immig = 99) {
+      immig <<- immig
+      list(RRmuHR = c(1, 1), ResNam = func_ResNam())
+    },
+    apply_pandemic_2020 = function(prms, adjustments) {
+      adjustments <<- adjustments
+      prms
+    }
+  )
+  simulate_calibration(c(TunPandemic = 0.5), "CA", 2019)
   expect_identical(immig, 0.4232265)
-  expect_identical(formals(OutputsZint)$par2020, quote(pandemic_2020))
-  expect_identical(formals(OutputsInt)$par2020, quote(pandemic_2020))
+  expect_identical(adjustments, pandemic_adjustments(c(TunPandemic = 0.5)))
+  simulate_calibration(1, "CA", 2019)
+  expect_identical(adjustments, pandemic_2020)
+})
+
+test_that("projections take each parameter set's pandemic adjustments by default", {
+  expect_null(formals(OutputsZint)$par2020)
+  expect_null(formals(OutputsInt)$par2020)
 })
 
 test_that("a valid simulation returns named outputs, and only 2017 is checked", {
