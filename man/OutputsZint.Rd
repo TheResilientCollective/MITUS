@@ -23,7 +23,8 @@ OutputsZint(
   prg_chng = def_prgchng(Par[1, ]),
   ttt_list = def_ttt(),
   care_cascade = def_care_cascade(),
-  par2020 = NULL
+  par2020 = NULL,
+  intv_yr = 2022
 )
 }
 \arguments{
@@ -66,6 +67,8 @@ each returning to no adjustment over 2022-2023. NULL takes each parameter
 set's own adjustments: the national reductions in diagnosis and transmission
 multiplied by its \code{TunPandemic} and a relative risk of TB death of 1, or
 the national adjustments when it has no \code{TunPandemic}}
+
+\item{intv_yr}{year the interventions and scenarios start; see \code{param_init}}
 }
 \value{
 results data frame of output

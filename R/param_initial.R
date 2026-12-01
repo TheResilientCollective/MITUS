@@ -28,16 +28,19 @@
 #'  returning to the February 2020 level over 2022-2023; applied only where the
 #'  location's immigration input is forecast from data ending before 2020; 99
 #'  for none
+#'@param intv_yr year the interventions and scenarios start: interventions 1 to 4
+#'  phase in from January of this year to January five years later, scenario 2
+#'  from January of this year to January of the next, and scenario 3 starts in
+#'  January of the next year
 #'@return InputParams list
 #'@export
 param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0, Scen1 = 0,
-                       Scen2 = 0, Scen3 = 0, prg_chng, ttt_list, immig = 99) {
+                       Scen2 = 0, Scen3 = 0, prg_chng, ttt_list, immig = 99, intv_yr = 2022) {
   ################################################################################
   ##### DEFINE VARIABLES THAT WILL DETERMINE HOW LONG THE TIME               #####
   ##### DEPENDENT VARIABLES SHOULD BE                                        #####
   ################################################################################
   month<-year_month_to_idx(2100, 1); # total monthly time steps: Jan 1950 through Jan 2100
-  intv_yr<-2022
   # C++ model monthly index: ((yr-1949)*12)+1 — offset from year_month_to_idx by 12
   # because C++ uses a 1949-based convention for intervention timing
   intv_m<-((intv_yr-1949)*12)+1

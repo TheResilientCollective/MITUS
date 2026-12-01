@@ -22,7 +22,8 @@ OutputsInt(
   prg_chng,
   ttt_list,
   par2020 = NULL,
-  care_cascade = def_care_cascade()
+  care_cascade = def_care_cascade(),
+  intv_yr = 2022
 )
 }
 \arguments{
@@ -65,6 +66,8 @@ each returning to no adjustment over 2022-2023. NULL takes each parameter
 set's own adjustments: the national reductions in diagnosis and transmission
 multiplied by its \code{TunPandemic} and a relative risk of TB death of 1, or
 the national adjustments when it has no \code{TunPandemic}}
+
+\item{intv_yr}{year the interventions and scenarios start; see \code{param_init}}
 }
 \value{
 out outputs

@@ -17,7 +17,8 @@ param_init(
   Scen3 = 0,
   prg_chng,
   ttt_list,
-  immig = 99
+  immig = 99,
+  intv_yr = 2022
 )
 }
 \arguments{
@@ -49,6 +50,11 @@ param_init(
 returning to the February 2020 level over 2022-2023; applied only where the
 location's immigration input is forecast from data ending before 2020; 99
 for none}
+
+\item{intv_yr}{year the interventions and scenarios start: interventions 1 to 4
+phase in from January of this year to January five years later, scenario 2
+from January of this year to January of the next, and scenario 3 starts in
+January of the next year}
 }
 \value{
 InputParams list

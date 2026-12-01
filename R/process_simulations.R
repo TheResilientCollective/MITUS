@@ -24,12 +24,13 @@
 #'  set's own adjustments: the national reductions in diagnosis and transmission
 #'  multiplied by its \code{TunPandemic} and a relative risk of TB death of 1, or
 #'  the national adjustments when it has no \code{TunPandemic}
+#'@param intv_yr year the interventions and scenarios start; see \code{param_init}
 #'@return results data frame of output
 #'@export
 OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950, endyr=2050,
                          Int1=0,Int2=0,Int3=0,Int4=0,Int5=0,Scen1=0,Scen2=0,Scen3=0,
                          prg_chng=def_prgchng(Par[1,]), ttt_list=def_ttt(), care_cascade = def_care_cascade(),
-                         par2020 = NULL)
+                         par2020 = NULL, intv_yr = 2022)
 {
   if(min(dim(as.data.frame(ParMatrix)))==1) {
     Par1 <- as.numeric(ParMatrix);
@@ -53,7 +54,7 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
   }
   names(par2020) <- names(pandemic_2020)
   prms <- param_init(P, loc, Int1, Int2, Int3, Int4, Int5, Scen1, Scen2, Scen3, prg_chng, ttt_list,
-                     immig = par2020[["Immig"]])
+                     immig = par2020[["Immig"]], intv_yr = intv_yr)
   prms <- apply_pandemic_2020(prms, par2020)
   RRmuTBPand <- prms[["RRmuTBPand"]]
   trans_mat_tot_ages<<-reblncd(mubt = prms$mubt,can_go = can_go,RRmuHR = prms$RRmuHR[2], RRmuRF = prms$RRmuRF, HRdist = HRdist, dist_gen_v=dist_gen_v, adj_fact=prms[["adj_fact"]])
@@ -114,17 +115,28 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
 #'  set's own adjustments: the national reductions in diagnosis and transmission
 #'  multiplied by its \code{TunPandemic} and a relative risk of TB death of 1, or
 #'  the national adjustments when it has no \code{TunPandemic}
+#'@param intv_yr year the interventions and scenarios start; see \code{param_init}
 #'@return out outputs
 #'@export
 OutputsInt <- function(loc, ParMatrix, n_cores = 1, output_month = 11, startyr = 1950,
                        endyr = 2050, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0,
                        Scen1 = 0, Scen2 = 0, Scen3 = 0, prg_chng, ttt_list, par2020 = NULL,
-                       care_cascade = def_care_cascade()) {
+                       care_cascade = def_care_cascade(), intv_yr = 2022) {
   if(min(dim(as.data.frame(ParMatrix)))==1) {
-    out <- OutputsZint(samp_i=1,ParMatrix=ParMatrix,loc=loc, output_month = output_month, endyr=endyr,Int1=Int1,Int2=Int2,Int3=Int3,Int4=Int4,Int5=Int5,Scen1=Scen1,Scen2=Scen2,Scen3=Scen3, prg_chng=prg_chng, ttt_list=ttt_list, par2020 = par2020, care_cascade = care_cascade)
+    out <- OutputsZint(samp_i = 1, ParMatrix = ParMatrix, loc = loc,
+                       output_month = output_month, endyr = endyr,
+                       Int1 = Int1, Int2 = Int2, Int3 = Int3, Int4 = Int4, Int5 = Int5,
+                       Scen1 = Scen1, Scen2 = Scen2, Scen3 = Scen3,
+                       prg_chng = prg_chng, ttt_list = ttt_list, par2020 = par2020,
+                       care_cascade = care_cascade, intv_yr = intv_yr)
   } else {
     out0 <- mclapply(X=1:nrow(ParMatrix),FUN=OutputsZint,mc.cores=n_cores,
-                     ParMatrix=ParMatrix, loc=loc, output_month = output_month, endyr=endyr,Int1=Int1,Int2=Int2,Int3=Int3,Int4=Int4,Int5=Int5,Scen1=Scen1,Scen2=Scen2,Scen3=Scen3,prg_chng=prg_chng,ttt_list= ttt_list, par2020 = par2020, care_cascade = care_cascade)
+                     ParMatrix = ParMatrix, loc = loc,
+                     output_month = output_month, endyr = endyr,
+                     Int1 = Int1, Int2 = Int2, Int3 = Int3, Int4 = Int4, Int5 = Int5,
+                     Scen1 = Scen1, Scen2 = Scen2, Scen3 = Scen3,
+                     prg_chng = prg_chng, ttt_list = ttt_list, par2020 = par2020,
+                     care_cascade = care_cascade, intv_yr = intv_yr)
     out <- array(NA,dim=c(length(out0),endyr-(startyr-1),length(func_ResNam())))
 
     for(i in 1:length(out0)){
