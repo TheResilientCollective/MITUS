@@ -19,8 +19,8 @@ TABBY2_BANDS <- c("0_4", "5_14", "15_24", "25_34", "35_44", "45_54", "55_64",
 TABBY2_AGE_GROUPS <- list(all = TABBY2_BANDS, `0-24` = TABBY2_BANDS[1:3],
                           `25-64` = TABBY2_BANDS[4:7], `65+` = TABBY2_BANDS[8:11])
 
-#' Fill the year the built-in scenarios start into labels, descriptions and
-#' notes, which name it as {intv_yr}.
+#' Fill the year the built-in scenarios start into labels and descriptions,
+#' which name it as {intv_yr}.
 with_intv_yr <- function(text, intv_yr) gsub("{intv_yr}", intv_yr, text, fixed = TRUE)
 
 TABBY2_SCENARIO_LABEL <- c(
@@ -81,9 +81,6 @@ TABBY2_MEASURES <- list(
     description = "Equals TB diagnoses: in the model, every diagnosed case initiates treatment."))
 
 TABBY2_NOTES <- c(
-  "scenario_1 ('No Transmission Within the US After {intv_yr}') is excluded: its implementation is commented out in current MITUS, so its data equals the base case.",
-  "scenario_3 is labeled 'Improving Global TB Control' from its implementation (gradual halving of TB/LTBI among new arrivals per decade after {intv_yr}); the tabby2 app config calls its third analysis 'Reduced TB Prevention Effort', which does not describe this data.",
-  "tb_tx_comps (TB treatment completions) is excluded: the model fills it as diagnoses x a monthly completion rate (~0.111), not a completion probability; the same defect is present in PPML's shipped US data.",
   "Comparison modes are computed in the front end from these absolute values; both percentage modes are ratios (base case = 100).")
 
 #' Display label for a location code: its name, followed by its state's USPS
@@ -222,7 +219,8 @@ tabby2_ui_payload <- function(loc, raw, basis, intv_yr, loc_label = location_lab
       nativity = list(all = "Total", usb = "US-born", nusb = "Non-US-born"),
       age_groups = names(TABBY2_AGE_GROUPS),
       measures = TABBY2_MEASURES,
-      notes = with_intv_yr(TABBY2_NOTES, intv_yr)), extra_meta),
+      # I() keeps a single note a JSON array
+      notes = I(TABBY2_NOTES)), extra_meta),
     series = series)
 }
 
