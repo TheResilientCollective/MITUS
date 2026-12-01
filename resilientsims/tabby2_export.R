@@ -19,6 +19,10 @@ TABBY2_BANDS <- c("0_4", "5_14", "15_24", "25_34", "35_44", "45_54", "55_64",
 TABBY2_AGE_GROUPS <- list(all = TABBY2_BANDS, `0-24` = TABBY2_BANDS[1:3],
                           `25-64` = TABBY2_BANDS[4:7], `65+` = TABBY2_BANDS[8:11])
 
+#' Fill the year the built-in scenarios start into labels, descriptions and
+#' notes, which name it as {intv_yr}.
+with_intv_yr <- function(text, intv_yr) gsub("{intv_yr}", intv_yr, text, fixed = TRUE)
+
 TABBY2_SCENARIO_LABEL <- c(
   base_case      = "Base Case",
   intervention_1 = "LTBI treatment for new migrants",
@@ -26,9 +30,9 @@ TABBY2_SCENARIO_LABEL <- c(
   intervention_3 = "Enhanced case detection",
   intervention_4 = "Enhanced TB treatment",
   intervention_5 = "All improvements",
-  scenario_2     = "No TB or LTBI in New Migrants After 2022",
+  scenario_2     = "No TB or LTBI in New Migrants After {intv_yr}",
   # Labelled from the Scen3 implementation in param_init() (TB and LTBI among new
-  # arrivals halve every decade from 2022), which is what the Tabby2 app config
+  # arrivals halve every decade), which is what the Tabby2 app config
   # calls "Improving Global TB Control"; the config's positional label for the
   # third analysis ("Reduced TB Prevention Effort") does not describe this data.
   scenario_3     = "Improving Global TB Control")
@@ -40,8 +44,8 @@ TABBY2_SCENARIO_DESC <- c(
   intervention_3 = "Improved detection of TB cases, such that the duration of untreated disease (time from TB incidence to the initiation of treatment) is reduced by 50%",
   intervention_4 = "Improved treatment quality for TB, such that treatment default, failure rates, and the fraction of individuals receiving an incorrect drug regimen are reduced by 50% from current levels",
   intervention_5 = "The combination of all intervention scenarios described above",
-  scenario_2     = "From 2022 onwards, all individuals immigrating to the United States are free of M. TB infection, while maintaining the same total volume of immigration.",
-  scenario_3     = "From 2022 onwards, the prevalence of TB disease and latent TB infection among new arrivals to the United States declines gradually, halving every 10 years, while maintaining the same total volume of immigration.")
+  scenario_2     = "From {intv_yr} onwards, all individuals immigrating to the United States are free of M. TB infection, while maintaining the same total volume of immigration.",
+  scenario_3     = "After {intv_yr}, the prevalence of TB disease and latent TB infection among new arrivals to the United States declines gradually, halving every 10 years, while maintaining the same total volume of immigration.")
 
 TABBY2_SCENARIO_GROUP <- c(
   base_case = "interventions", intervention_1 = "interventions",
@@ -77,8 +81,8 @@ TABBY2_MEASURES <- list(
     description = "Equals TB diagnoses: in the model, every diagnosed case initiates treatment."))
 
 TABBY2_NOTES <- c(
-  "scenario_1 ('No Transmission Within the US After 2022') is excluded: its implementation is commented out in current MITUS, so its data equals the base case.",
-  "scenario_3 is labeled 'Improving Global TB Control' from its implementation (gradual halving of TB/LTBI among new arrivals per decade from 2022); the tabby2 app config calls its third analysis 'Reduced TB Prevention Effort', which does not describe this data.",
+  "scenario_1 ('No Transmission Within the US After {intv_yr}') is excluded: its implementation is commented out in current MITUS, so its data equals the base case.",
+  "scenario_3 is labeled 'Improving Global TB Control' from its implementation (gradual halving of TB/LTBI among new arrivals per decade after {intv_yr}); the tabby2 app config calls its third analysis 'Reduced TB Prevention Effort', which does not describe this data.",
   "tb_tx_comps (TB treatment completions) is excluded: the model fills it as diagnoses x a monthly completion rate (~0.111), not a completion probability; the same defect is present in PPML's shipped US data.",
   "Comparison modes are computed in the front end from these absolute values; both percentage modes are ratios (base case = 100).")
 
@@ -154,22 +158,29 @@ scenario_series <- function(loc, loc_label, scenario_id, arr) {
   out
 }
 
-#' Scenario metadata entries for the built-in ids present in `raw`.
-scenario_meta <- function(ids) {
-  setNames(lapply(ids, function(s) list(
-    id = s, label = unname(TABBY2_SCENARIO_LABEL[s]), group = unname(TABBY2_SCENARIO_GROUP[s]),
-    description = unname(TABBY2_SCENARIO_DESC[s]))), ids)
+#' Scenario metadata entries for the built-in ids present in `raw`, for scenarios
+#' that start in `intv_yr`.
+scenario_meta <- function(ids, intv_yr) {
+  entry <- function(s) {
+    list(id = s, label = with_intv_yr(unname(TABBY2_SCENARIO_LABEL[s]), intv_yr),
+         group = unname(TABBY2_SCENARIO_GROUP[s]),
+         description = with_intv_yr(unname(TABBY2_SCENARIO_DESC[s]), intv_yr))
+  }
+  setNames(lapply(ids, entry), ids)
 }
 
 #' One-line description of a custom scenario from the fields that differ from
-#' the model defaults.
+#' the model defaults, with the year the care cascade changes start.
 describe_scenario <- function(spec, ParMatrix) {
   parts <- character(0)
   defaults <- def_prgchng(ParMatrix[1, ])
   changed <- names(spec$prg_chng)[abs(spec$prg_chng - defaults) > 1e-9]
+  changed <- setdiff(changed, "start_yr")
   if (length(changed) > 0) {
-    parts <- c(parts, paste0("Care cascade: ", paste(sprintf("%s = %s", changed,
-      format(spec$prg_chng[changed], digits = 4)), collapse = ", ")))
+    fields <- paste(sprintf("%s = %s", changed, format(spec$prg_chng[changed], digits = 4)),
+                    collapse = ", ")
+    parts <- c(parts, sprintf("Care cascade from %d: %s", as.integer(spec$prg_chng["start_yr"]),
+                              fields))
   }
   if (spec$ttt_active) {
     t <- spec$ttt_list
@@ -188,9 +199,12 @@ custom_scenario_meta <- function(spec, ParMatrix) {
 }
 
 #' Assemble the v2 payload for one location from a named list of scenario arrays.
-#' `scenarios` carries the metadata for those ids; `extra_meta` is appended to meta.
-tabby2_ui_payload <- function(loc, raw, basis, loc_label = location_label(loc),
-                              scenarios = scenario_meta(names(raw)), extra_meta = list()) {
+#' `intv_yr` is the year the built-in scenarios start and custom changes start by
+#' default; `scenarios` carries the metadata for the ids in `raw`; `extra_meta` is
+#' appended to meta.
+tabby2_ui_payload <- function(loc, raw, basis, intv_yr, loc_label = location_label(loc),
+                              scenarios = scenario_meta(names(raw), intv_yr),
+                              extra_meta = list()) {
   n_sets <- dim(raw[[1]])[1]
   series <- list()
   for (s in names(raw)) series <- c(series, scenario_series(loc, loc_label, s, raw[[s]]))
@@ -199,6 +213,7 @@ tabby2_ui_payload <- function(loc, raw, basis, loc_label = location_label(loc),
     meta = c(list(
       generated = format(Sys.Date(), "%Y-%m-%d"), model = "MITUS", schema_version = 2,
       years = TABBY2_YEARS_OUT, summary_years = TABBY2_SUMMARY_YEARS,
+      intervention_start_year = intv_yr,
       locations = list(list(code = loc, label = loc_label, parameter_sets = n_sets,
                             basis = basis)),
       scenarios = scenarios,
@@ -207,7 +222,7 @@ tabby2_ui_payload <- function(loc, raw, basis, loc_label = location_label(loc),
       nativity = list(all = "Total", usb = "US-born", nusb = "Non-US-born"),
       age_groups = names(TABBY2_AGE_GROUPS),
       measures = TABBY2_MEASURES,
-      notes = TABBY2_NOTES), extra_meta),
+      notes = with_intv_yr(TABBY2_NOTES, intv_yr)), extra_meta),
     series = series)
 }
 
@@ -215,6 +230,7 @@ tabby2_ui_payload <- function(loc, raw, basis, loc_label = location_label(loc),
 #' ran against as the basis, and the request echoed under meta$custom_scenario.
 custom_scenario_payload <- function(loc, spec, arr, param_file, ParMatrix) {
   tabby2_ui_payload(loc, setNames(list(arr), spec$id), basis = param_file,
+                    intv_yr = spec$intv_yr,
                     scenarios = custom_scenario_meta(spec, ParMatrix),
                     extra_meta = list(custom_scenario = c(list(name = spec$name), spec$inputs)))
 }

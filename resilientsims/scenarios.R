@@ -21,10 +21,11 @@ TABBY2_FLAG_INDEX <- c(base_case = 0, intervention_1 = 1, intervention_2 = 2,
 
 #' Run one scenario for every parameter set and return the parameter set x year x
 #' output array. `builtin` selects one of the Int1..Scen3 flags by scenario id
-#' (NULL or "base_case" sets none); prg_chng and ttt_list carry custom changes.
+#' (NULL or "base_case" sets none), starting in `intv_yr`; prg_chng and ttt_list
+#' carry custom changes with their own start years.
 run_scenario <- function(loc, ParMatrix, builtin = NULL,
                          prg_chng = def_prgchng(ParMatrix[1, ]), ttt_list = def_ttt(),
-                         n_cores = 1, endyr = 2050) {
+                         n_cores = 1, endyr = 2050, intv_yr = formals(OutputsInt)$intv_yr) {
   flags <- rep(0, 8)
   if (!is.null(builtin) && builtin != "base_case") {
     k <- TABBY2_FLAG_INDEX[builtin]
@@ -35,7 +36,7 @@ run_scenario <- function(loc, ParMatrix, builtin = NULL,
                     startyr = 1950, endyr = endyr,
                     Int1 = flags[1], Int2 = flags[2], Int3 = flags[3], Int4 = flags[4],
                     Int5 = flags[5], Scen1 = flags[6], Scen2 = flags[7], Scen3 = flags[8],
-                    prg_chng = prg_chng, ttt_list = ttt_list)
+                    prg_chng = prg_chng, ttt_list = ttt_list, intv_yr = intv_yr)
   # a single parameter set comes back as a matrix; keep the array shape throughout
   if (length(dim(out)) == 2) {
     out <- array(out, dim = c(1, dim(out)), dimnames = list(NULL, NULL, colnames(out)))
@@ -43,13 +44,15 @@ run_scenario <- function(loc, ParMatrix, builtin = NULL,
   out
 }
 
-#' Run the built-in scenarios, `n_parallel` at a time. A precomputed base case
-#' (the {loc}_results_1 array) is reused rather than rerun.
+#' Run the built-in scenarios, `n_parallel` at a time, each starting in `intv_yr`.
+#' A precomputed base case (the {loc}_results_1 array) is reused rather than rerun.
 run_builtin_scenarios <- function(loc, ParMatrix, scenarios = TABBY2_SCENARIOS,
-                                  base_case = NULL, n_parallel = 1) {
+                                  base_case = NULL, n_parallel = 1,
+                                  intv_yr = formals(OutputsInt)$intv_yr) {
   to_run <- scenarios
   if (!is.null(base_case)) to_run <- setdiff(to_run, "base_case")
-  runs <- mclapply(to_run, function(s) run_scenario(loc, ParMatrix, builtin = s),
+  runs <- mclapply(to_run,
+                   function(s) run_scenario(loc, ParMatrix, builtin = s, intv_yr = intv_yr),
                    mc.cores = max(1, min(n_parallel, length(to_run))))
   names(runs) <- to_run
   failed <- vapply(runs, function(r) inherits(r, "try-error") || !is.array(r), logical(1))
@@ -75,8 +78,9 @@ scenario_slug <- function(name) {
 #' Validate a custom scenario request and return the full prg_chng vector and
 #' ttt_list with defaults filled in. Units follow param_init(): fractions as
 #' fractions, tb_tim2tx_frc as a percent of the current duration of
-#' infectiousness, NRiskGrp in millions of people.
-scenario_spec <- function(params, ParMatrix) {
+#' infectiousness, NRiskGrp in millions of people. Changes start in `intv_yr`
+#' unless the request gives start_yr or StartYr.
+scenario_spec <- function(params, ParMatrix, intv_yr = formals(OutputsInt)$intv_yr) {
   name <- params$name
   if (is.null(name) || !nzchar(trimws(as.character(name)))) {
     stop("Parameter 'name' (scenario name) is required")
@@ -96,6 +100,7 @@ scenario_spec <- function(params, ParMatrix) {
   }
 
   prg <- def_prgchng(ParMatrix[1, ])
+  prg["start_yr"] <- intv_yr
   given <- params$prg_chng
   if (length(given) > 0) {
     bad <- setdiff(names(given), PRG_CHNG_FIELDS)
@@ -115,6 +120,7 @@ scenario_spec <- function(params, ParMatrix) {
   }
 
   ttt <- def_ttt()
+  ttt$StartYr <- intv_yr
   given <- params$ttt_list
   if (length(given) > 0) {
     bad <- setdiff(names(given), TTT_FIELDS)
@@ -140,7 +146,7 @@ scenario_spec <- function(params, ParMatrix) {
   list(name = as.character(name), id = paste0("custom_", scenario_slug(name)),
        prg_chng = prg, ttt_list = ttt,
        ttt_active = ttt$NRiskGrp != 0 && ttt$FrcScrn != 0,
-       n_param_sets = n_sets,
+       n_param_sets = n_sets, intv_yr = intv_yr,
        inputs = list(prg_chng = params$prg_chng, ttt_list = params$ttt_list))
 }
 
