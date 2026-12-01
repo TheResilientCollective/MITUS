@@ -61,6 +61,9 @@
 #'   - n_cores: Cores for one model run (default: 1)
 #'   - n_parallel: Concurrent optimization runs, or concurrent built-in scenario
 #'       runs (default: 2)
+#'   - intv_yr: Year the built-in scenarios start, and the year a custom
+#'       scenario's changes start when the request gives none; a year from 2022
+#'       to 2050 (default: the OutputsInt() default)
 #'   calibrate
 #'   - n_runs: Independent optimization runs to launch (default: 15). Capped by
 #'       the number of starting values in StartVal_st.
@@ -154,7 +157,7 @@ configured_parameters <- function(loc, input_dir) {
 }
 
 run_calibrate <- function(params, loc, output_dir, n_cores, n_parallel,
-                          last_weight_year) {
+                          last_weight_year, intv_yr) {
   samp_i <- int_param(params, "samp_i", 1)
   n_runs <- int_param(params, "n_runs", 15)
   TB <- if (!is.null(params$TB)) params$TB else 1
@@ -180,6 +183,7 @@ run_calibrate <- function(params, loc, output_dir, n_cores, n_parallel,
     mode = "calibrate", location = loc, n_runs = n_runs, first_start_value = samp_i,
     n_parallel = n_parallel, n_cores = n_cores, TB = TB,
     last_weight_year = last_weight_year, calib_end_year = calib_end_year,
+    intv_yr = intv_yr,
     runs_usable = if (is.null(calibration$map)) 0 else calibration$n_usable,
     optimization_complete = !is.null(calibration$map))
 
@@ -196,21 +200,23 @@ run_calibrate <- function(params, loc, output_dir, n_cores, n_parallel,
   ParMatrix <- write_map_parameters(calibration$map, loc, output_dir)
   results$map_parameters <- as.list(setNames(ParMatrix[1, ], colnames(ParMatrix)))
   basis <- sprintf("MAP of %d-start calibration, %s", n_runs, format(Sys.Date(), "%Y-%m-%d"))
-  c(results, build_location_package(ParMatrix, loc, output_dir, basis, n_parallel))
+  c(results, build_location_package(ParMatrix, loc, output_dir, basis, n_parallel, intv_yr))
 }
 
-run_package <- function(params, loc, input_dir, output_dir, n_parallel) {
+run_package <- function(params, loc, input_dir, output_dir, n_parallel, intv_yr) {
   cfg <- configured_parameters(loc, input_dir)
   cat("  Parameter file:", cfg$source, "\n")
   cat("\n=== Building the location package ===\n")
   results <- list(summary = list(mode = "package", location = loc,
-                                 parameter_file = cfg$source, n_parallel = n_parallel))
+                                 parameter_file = cfg$source, n_parallel = n_parallel,
+                                 intv_yr = intv_yr))
   c(results, build_location_package(cfg$ParMatrix, loc, output_dir,
-                                     basis = paste("parameter file", cfg$source), n_parallel))
+                                    basis = paste("parameter file", cfg$source), n_parallel,
+                                    intv_yr))
 }
 
 #' Location package plus built-in scenario export; errors are recorded, not fatal.
-build_location_package <- function(ParMatrix, loc, output_dir, basis, n_parallel) {
+build_location_package <- function(ParMatrix, loc, output_dir, basis, n_parallel, intv_yr) {
   results <- list()
   pkg <- tryCatch(write_location_package(ParMatrix, loc, output_dir), error = function(e) {
     cat("\nERROR building the location package:\n", conditionMessage(e), "\n")
@@ -219,7 +225,8 @@ build_location_package <- function(ParMatrix, loc, output_dir, basis, n_parallel
   results$package_outputs <- pkg[setdiff(names(pkg), "base_case")]
   if (is.null(pkg$error)) {
     results$scenario_outputs <- tryCatch({
-      export_builtin_scenarios(loc, ParMatrix, pkg$base_case, output_dir, basis, n_parallel)
+      export_builtin_scenarios(loc, ParMatrix, pkg$base_case, output_dir, basis, n_parallel,
+                               intv_yr)
     }, error = function(e) {
       cat("\nERROR generating the built-in scenarios:\n", conditionMessage(e), "\n")
       list(error = conditionMessage(e))
@@ -228,9 +235,9 @@ build_location_package <- function(ParMatrix, loc, output_dir, basis, n_parallel
   results
 }
 
-run_scenario_mode <- function(params, loc, input_dir, output_dir, n_cores) {
+run_scenario_mode <- function(params, loc, input_dir, output_dir, n_cores, intv_yr) {
   cfg <- configured_parameters(loc, input_dir)
-  spec <- scenario_spec(params, cfg$ParMatrix)
+  spec <- scenario_spec(params, cfg$ParMatrix, intv_yr)
   cat("  Parameter file:", cfg$source, "\n")
   cat("  Scenario:", spec$name, "(", spec$id, ")\n")
   cat("  Parameter sets:", min(spec$n_param_sets, nrow(cfg$ParMatrix)), "\n")
@@ -313,11 +320,20 @@ main <- function() {
   cat("MITUS model loaded successfully\n")
   if (exists("Par") && !is.null(Par)) cat("  Par dimensions:", dim(Par), "\n")
 
-  results <- switch(mode,
+  intv_yr <- int_param(params, "intv_yr", formals(OutputsInt)$intv_yr)
+  if (!intv_yr %in% TABBY2_YEARS_OUT) {
+    stop("Parameter 'intv_yr' must be a year from ", min(TABBY2_YEARS_OUT), " to ",
+         max(TABBY2_YEARS_OUT))
+  }
+  cat("  Scenario start year:", intv_yr, "\n")
+
+  results <- switch(
+    mode,
     calibrate = run_calibrate(params, loc, output_dir, n_cores, n_parallel,
-                              last_weight_year),
-    package   = run_package(params, loc, input_dir, output_dir, n_parallel),
-    scenario  = run_scenario_mode(params, loc, input_dir, output_dir, n_cores))
+                              last_weight_year, intv_yr),
+    package   = run_package(params, loc, input_dir, output_dir, n_parallel, intv_yr),
+    scenario  = run_scenario_mode(params, loc, input_dir, output_dir, n_cores, intv_yr)
+  )
 
   # ResilientSims keeps only results$summary from results.json and uploads the
   # files named in output_manifest, so the full results are written to their own

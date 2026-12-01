@@ -44,20 +44,21 @@ write_location_package <- function(ParMatrix, loc, output_dir) {
        tabby2_files = length(tabby2_files), base_case = bc_array)
 }
 
-#' Run the built-in scenarios and write the hub's {loc}_tabby2_ui_data.json.
+#' Run the built-in scenarios, starting in `intv_yr`, and write the hub's
+#' {loc}_tabby2_ui_data.json.
 export_builtin_scenarios <- function(loc, ParMatrix, base_case, output_dir, basis,
-                                     n_parallel = 1) {
+                                     n_parallel = 1, intv_yr = formals(OutputsInt)$intv_yr) {
   t0 <- Sys.time()
-  cat("\nRunning the", length(TABBY2_SCENARIOS), "built-in scenarios...\n")
+  cat("\nRunning the", length(TABBY2_SCENARIOS), "built-in scenarios from", intv_yr, "...\n")
   raw <- run_builtin_scenarios(loc, ParMatrix, base_case = base_case,
-                               n_parallel = n_parallel)
-  payload <- tabby2_ui_payload(loc, raw, basis)
+                               n_parallel = n_parallel, intv_yr = intv_yr)
+  payload <- tabby2_ui_payload(loc, raw, basis, intv_yr)
   json_file <- paste0(loc, "_tabby2_ui_data.json")
   write_tabby2_ui_json(payload, file.path(output_dir, json_file))
   elapsed <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
   cat(sprintf("Wrote %s: %d series in %.0f s\n", json_file, length(payload$series),
               elapsed))
-  list(ui_data_file = json_file, scenarios = names(raw),
+  list(ui_data_file = json_file, scenarios = names(raw), intv_yr = intv_yr,
        n_series = length(payload$series), parameter_sets = dim(raw[[1]])[1],
        elapsed_seconds = round(elapsed, 1))
 }
