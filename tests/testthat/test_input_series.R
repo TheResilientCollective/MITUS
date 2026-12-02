@@ -104,6 +104,8 @@ test_that("treatment inputs hold their last value, named by year", {
   held <- held_to_end(cbind(1993:1995, c(0.1, 0.2, 0.3)))
   expect_identical(names(held), as.character(1993:2100))
   expect_identical(unname(held[c("1995", "2100")]), c(0.3, 0.3))
+  full <- cbind(1993:2100, seq_len(108) / 1e3)
+  expect_identical(held_to_end(full), stats::setNames(full[, 2], 1993:2100))
 })
 
 test_that("the immigrant TB trend declines after its data and doubles for ND", {
@@ -115,6 +117,8 @@ test_that("the immigrant TB trend declines after its data and doubles for ND", {
   nd <- immigrant_tb_trend(burden, "ND")
   expect_equal(nd[["2020"]], 2 * nd[["2010"]])
   expect_identical(nd[["2009"]], trend[["2009"]])
+  full <- annual_values(seq_len(151))
+  expect_identical(immigrant_tb_trend(full, "CA"), full * (90 / 1e5))
 })
 
 test_that("model_load builds the location's input series", {

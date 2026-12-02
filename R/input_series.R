@@ -266,11 +266,10 @@ forecast_mortality <- function(mortality, from) {
 #' @return yearly trend, named by year
 #' @noRd
 immigrant_tb_trend <- function(burden, loc) {
-  past <- burden * (90 / 1e5)
-  later <- seq(last_year(burden) + 1, input_series_end_year)
-  future <- Reduce(function(prev, year) prev * (1 - immigrant_tb_decline), later,
-                   accumulate = TRUE, init = past[[length(past)]])[-1]
-  trend <- stats::setNames(c(unname(past), future), c(names(past), later))
+  trend <- extended(burden * (90 / 1e5), function(last, n) {
+    Reduce(function(prev, year) prev * (1 - immigrant_tb_decline), seq_len(n),
+           accumulate = TRUE, init = last)[-1]
+  })
   if (loc == "ND") {
     trend[as.character(2010:2020)] <- seq(from = trend[["2010"]], to = trend[["2010"]] * 2,
                                           length.out = 11)
@@ -286,7 +285,7 @@ immigrant_tb_trend <- function(burden, loc) {
 held_to_end <- function(table) {
   years <- table[, 1]
   values <- table[, 2]
-  later <- seq(max(years) + 1, input_series_end_year)
+  later <- max(years) + seq_len(input_series_end_year - max(years))
   stats::setNames(c(values, rep(values[length(values)], length(later))), c(years, later))
 }
 
