@@ -4,6 +4,48 @@
 ##### VARIABLE NAMES BEGINNING WITH m ARE MATRICES & V ARE VECTORS.        #####
 ################################################################################
 
+# Pivot year of the immigrant TB trend for a parameter set without
+# ImmigPrevPivotYr.
+immigrant_tb_pivot_default <- 2020
+
+#' Return a parameter set's pivot year for the immigrant TB trend
+#'
+#' Takes \code{ImmigPrevPivotYr} from the parameter set, or
+#' \code{immigrant_tb_pivot_default} when the set has none. Stops unless the
+#' year is a whole year from 1950 to 2100.
+#'
+#' @param PV model parameter vector, named
+#' @return integer calendar year
+#' @noRd
+immigrant_tb_pivot_year <- function(PV) {
+  pivot <- immigrant_tb_pivot_default
+  if ("ImmigPrevPivotYr" %in% names(PV)) pivot <- PV[["ImmigPrevPivotYr"]]
+  if (pivot != round(pivot) || pivot < 1950 || pivot > 2100) {
+    stop("ImmigPrevPivotYr must be a whole year from 1950 to 2100, not ", pivot, call. = FALSE)
+  }
+  as.integer(pivot)
+}
+
+#' Tilt the immigrant TB trend around its pivot year and decline it after
+#'
+#' Raises each year's ratio to the pivot year's value to the power
+#' \code{exp(steepness)} from 1950 through the pivot year, keeping the pivot
+#' year's value. Multiplies each later year by \code{(future / 0.99)^k}, where k
+#' counts the years after the pivot.
+#'
+#' @param trend yearly immigrant TB trend, 1950 to 2100, named by year
+#' @param steepness \code{TunLtbiTrend} or \code{TunActTrend}
+#' @param future \code{ImmigPrevFutLat} or \code{ImmigPrevFutAct}
+#' @param pivot pivot year, from \code{immigrant_tb_pivot_year}
+#' @return yearly trend, 1950 to 2100, named by year
+#' @noRd
+tilted_immigrant_tb_trend <- function(trend, steepness, future, pivot) {
+  last_past <- year_to_idx(pivot)
+  later <- last_past + seq_len(year_to_idx(2100) - last_past)
+  c(trend[seq_len(last_past)]^exp(steepness) * trend[[last_past]]^(1 - exp(steepness)),
+    trend[later] * (future / 0.99)^seq_along(later))
+}
+
 #' Model parameters for one parameter set
 #'
 #' Applies a parameter set, and any interventions, scenarios, program changes
@@ -12,7 +54,11 @@
 #' takes.
 #'
 #'@name  param_init
-#'@param PV model parameter vector
+#'@param PV model parameter vector. Its \code{ImmigPrevPivotYr} is the last year
+#'  of the immigrant TB trend that \code{TunLtbiTrend} and \code{TunActTrend}
+#'  tilt; later years decline by \code{ImmigPrevFutLat} and
+#'  \code{ImmigPrevFutAct}, and exogenous infection is scaled to the active trend
+#'  in that year. Without \code{ImmigPrevPivotYr} the year is 2020.
 #'@param loc location code; the location \code{model_load} loaded
 #'@param Int1 boolean for intervention 1
 #'@param Int2 boolean for intervention 2
@@ -155,11 +201,9 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
   }
   ######################           LTBI IMM.             ########################
   trend <- series$immigrant_tb_trend
-  PrevTrend25_340l <- c(
-    trend[year_to_idx(1950):year_to_idx(2020)]^(exp(PV["TunLtbiTrend"])) *
-      trend[year_to_idx(2020)]^(1 - exp(PV["TunLtbiTrend"])),
-    trend[year_to_idx(2021):year_to_idx(2100)] * (PV["ImmigPrevFutLat"] / 0.99)^(1:80)
-  )
+  pivot <- immigrant_tb_pivot_year(PV)
+  PrevTrend25_340l <- tilted_immigrant_tb_trend(trend, PV[["TunLtbiTrend"]],
+                                                PV[["ImmigPrevFutLat"]], pivot)
   PrevTrend25_341l <-   PrevTrend25_340l
   PrevTrend25_34_ls  <- SmoCurve(PrevTrend25_341l)
   PrevTrend25_34_ls <- PrevTrend25_34_ls/PrevTrend25_34_ls[year_month_to_idx(2011, 6)]
@@ -170,11 +214,8 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
   ######################         ACTIVE TB IMM.           ########################
   # PrevTrend25_340a <- c(ImmigInputs[["PrevTrend25_34"]][1:69]^exp(PV["TunActTrend"])*ImmigInputs[["PrevTrend25_34"]][69]^exp((1-PV["TunActTrend"])),
 
-  PrevTrend25_340a <- c(
-    trend[year_to_idx(1950):year_to_idx(2020)]^(exp(PV["TunActTrend"])) *
-      trend[year_to_idx(2020)]^(1 - exp(PV["TunActTrend"])),
-    trend[year_to_idx(2021):year_to_idx(2100)] * (PV["ImmigPrevFutAct"] / 0.99)^(1:80)
-  )
+  PrevTrend25_340a <- tilted_immigrant_tb_trend(trend, PV[["TunActTrend"]],
+                                                PV[["ImmigPrevFutAct"]], pivot)
 
   PrevTrend25_34a  <- SmoCurve(PrevTrend25_340a)
 
@@ -216,7 +257,7 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
   ######################   EXOGENEOUS INFECTION RISK      ########################
 
   ExogInf        <- matrix(NA,length(PrevTrend25_34a),5)
-  ExogInf        <- PV["ExogInf"]*PrevTrend25_34a/PrevTrend25_340a["2020"]/12
+  ExogInf        <- PV["ExogInf"] * PrevTrend25_34a / PrevTrend25_340a[[year_to_idx(pivot)]] / 12
   ExogInf        <- ExogInf[1:month]
   #removed *(ImmigInputs[[7]][4]*DrN[,i]+(1-ImmigInputs[[7]][4])*DrE[,i])
 

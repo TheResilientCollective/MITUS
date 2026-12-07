@@ -37,7 +37,10 @@
 #'   the calibration data use only the data years present in \code{names(wts)},
 #'   so this sets the most recent year of data those targets can use.
 #'   Calibration simulates through this year unless a later
-#'   \code{calib_end_year} is given.
+#'   \code{calib_end_year} is given. Where the parameter file has
+#'   \code{ImmigPrevPivotYr}, this year also becomes its value in \code{P}, so a
+#'   calibration tilts the immigrant TB trend through its last weighted year
+#'   and stores that year in the parameter sets it returns.
 #' @return NULL, invisibly
 model_load <- function(loc = "US", data_dir = NULL, last_weight_year = 2019) {
   library(mnormt)
@@ -103,6 +106,9 @@ if (loc=="US"){
   idZ2 <<- ParamInitZ[,4]==2
   ParamInit<<-ParamInit_st
 }
+  if ("ImmigPrevPivotYr" %in% names(P)) {
+    P[["ImmigPrevPivotYr"]] <<- last_weight_year
+  }
   prgchng<<-def_prgchng(P)
   series <- build_input_series(loc, Inputs, legacy = is_package_file(inputs_file))
   assign("input_series", series, envir = .mitus_state)

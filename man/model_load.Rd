@@ -18,7 +18,10 @@ importance weights \code{wts}. Likelihoods that take their year window from
 the calibration data use only the data years present in \code{names(wts)},
 so this sets the most recent year of data those targets can use.
 Calibration simulates through this year unless a later
-\code{calib_end_year} is given.}
+\code{calib_end_year} is given. Where the parameter file has
+\code{ImmigPrevPivotYr}, this year also becomes its value in \code{P}, so a
+calibration tilts the immigrant TB trend through its last weighted year
+and stores that year in the parameter sets it returns.}
 }
 \value{
 NULL, invisibly
