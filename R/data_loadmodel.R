@@ -38,9 +38,16 @@
 #'   so this sets the most recent year of data those targets can use.
 #'   Calibration simulates through this year unless a later
 #'   \code{calib_end_year} is given. Where the parameter file has
-#'   \code{ImmigPrevPivotYr}, this year also becomes its value in \code{P}, so a
-#'   calibration tilts the immigrant TB trend through its last weighted year
-#'   and stores that year in the parameter sets it returns.
+#'   \code{ImmigPrevPivotYr} or \code{DxEndYr}, this year also becomes their
+#'   value in \code{P}, so a calibration tilts the immigrant TB trend and fits
+#'   the attendance curve of the diagnosis rate through its last weighted year,
+#'   and stores that year in the parameter sets it returns. Where the
+#'   parameter file has \code{DxEndYr}, the parameters and start values also
+#'   get one attendance curve coefficient, \code{Dx1}, \code{Dx2}, and so on,
+#'   for each basis function the curve needs through this year: five through
+#'   2010, six through 2030, and one more for each further 20 years.
+#'   \code{param_init} then stops for a parameter set with \code{DxEndYr} and
+#'   a different number of coefficients.
 #' @return NULL, invisibly
 model_load <- function(loc = "US", data_dir = NULL, last_weight_year = 2019) {
   library(mnormt)
@@ -58,8 +65,11 @@ if (loc=="US"){
   CalibDat<<-readRDS(find_loc_file("US","CalibDat",data_dir=data_dir))
   CalibDatCases<<-CalibDat
   ## ParamInit and StartVal were replaced on 8/1 to clean up, but 07-07 are last calibrated version
-  ParamInit<<-as.data.frame(readRDS(find_loc_file("US","ParamInit",data_dir=data_dir)))
-  StartVal<<-readRDS(find_loc_file("US","StartVal",data_dir=data_dir))
+  param_file <- as.data.frame(readRDS(find_loc_file("US", "ParamInit", data_dir = data_dir)))
+  start_file <- readRDS(find_loc_file("US", "StartVal", data_dir = data_dir))
+  sized <- size_attendance_coefficients(param_file, start_file, last_weight_year)
+  ParamInit <<- sized$param_init
+  StartVal <<- sized$start_val
   inputs_file <- find_loc_file("US", "Inputs", data_dir = data_dir)
   Inputs <<- readRDS(inputs_file)
   Opt <<- readRDS(find_loc_file("US","Optim",data_dir=data_dir,required=FALSE))
@@ -70,8 +80,11 @@ if (loc=="US"){
   # removed.
   target_globals <- c("CalibDat", "CalibDatCases")
   rm(list = intersect(target_globals, ls(globalenv())), envir = globalenv())
-  ParamInit_st<<-ParamInit<<-readRDS(find_loc_file("ST","ParamInit",fallback_loc=loc,data_dir=data_dir))
-  StartVal_st<<-StartVal<<-readRDS(find_loc_file("ST","StartVal",fallback_loc=loc,data_dir=data_dir))
+  param_file <- readRDS(find_loc_file("ST", "ParamInit", fallback_loc = loc, data_dir = data_dir))
+  start_file <- readRDS(find_loc_file("ST", "StartVal", fallback_loc = loc, data_dir = data_dir))
+  sized <- size_attendance_coefficients(param_file, start_file, last_weight_year)
+  ParamInit_st <<- ParamInit <<- sized$param_init
+  StartVal_st <<- StartVal <<- sized$start_val
   inputs_file <- find_loc_file(loc, "ModelInputs", data_dir = data_dir)
   Inputs <<- readRDS(inputs_file)
   par_file<-find_loc_file(loc,"Param",data_dir=data_dir,required=FALSE)
@@ -106,9 +119,15 @@ if (loc=="US"){
   idZ2 <<- ParamInitZ[,4]==2
   ParamInit<<-ParamInit_st
 }
-  if ("ImmigPrevPivotYr" %in% names(P)) {
-    P[["ImmigPrevPivotYr"]] <<- last_weight_year
+  for (end_year_param in intersect(c("ImmigPrevPivotYr", "DxEndYr"), names(P))) {
+    P[[end_year_param]] <<- last_weight_year
   }
+  attendance <- NULL
+  if ("DxEndYr" %in% names(P)) {
+    attendance <- list(count = length(attendance_coefficient_names(names(P))),
+                       last_weight_year = last_weight_year)
+  }
+  assign("attendance_coefficients", attendance, envir = .mitus_state)
   prgchng<<-def_prgchng(P)
   series <- build_input_series(loc, Inputs, legacy = is_package_file(inputs_file))
   assign("input_series", series, envir = .mitus_state)

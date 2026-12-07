@@ -358,11 +358,13 @@ test_that("North Dakota's US-born case trend target is fixed", {
 # Recorded likelihoods of California's calibrated parameters with the default
 # targets, with and without the TB terms. The stored optimum predates
 # TunPandemic, and a calibration through 2019 gives the same likelihood for any
-# TunPandemic. It was fitted with the immigrant TB trend pivoting on 2020.
+# TunPandemic. It was fitted with the immigrant TB trend pivoting on 2020 and
+# the five-function attendance curve.
 test_that("California's calibrated parameters give the recorded likelihood", {
   skip_on_cran()
   local_model_load("CA")
   local_globals(list(P = replace(P, "ImmigPrevPivotYr", 2020)))
+  local_drop_parameters(c("Dx6", "DxEndYr"))
   optim <- readRDS(system.file("CA", "CA_Optim_all_15_0708.rds", package = "MITUS"))
   par <- c(optim[which.min(optim[, ncol(optim)]), seq_len(ncol(optim) - 1)], TunPandemic = 1.5)
   targets <- ca_targets()

@@ -4,7 +4,8 @@
 # Starts from the 2026-11-18 file and adds ImmigPrevPivotYr as a last, fixed row:
 # the last year of the immigrant TB trend that TunLtbiTrend and TunActTrend tilt.
 # model_load replaces its value with last_weight_year. The file value, 2020, is
-# the year PPML's code used.
+# the year PPML's code used. data-raw/st_dx_end_year.R then adds DxEndYr to
+# the same file.
 
 param_init <- readRDS("inst/ST/ST_ParamInit_2026-11-18.rds")
 stopifnot(!"ImmigPrevPivotYr" %in% rownames(param_init))

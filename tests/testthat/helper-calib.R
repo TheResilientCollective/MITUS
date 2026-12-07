@@ -37,6 +37,16 @@ local_globals <- function(values, env = parent.frame()) {
   list2env(values, envir = globalenv())
 }
 
+# Remove parameters from the loaded parameter globals for the calling test only.
+local_drop_parameters <- function(drop, env = parent.frame()) {
+  g <- globalenv()
+  keep <- !names(g$P) %in% drop
+  init_z <- g$ParamInitZ[!rownames(g$ParamInitZ) %in% drop, ]
+  local_globals(list(P = g$P[keep], ii = g$ii[keep], ParamInitZ = init_z,
+                     idZ0 = init_z[, 4] == 0, idZ1 = init_z[, 4] == 1,
+                     idZ2 = init_z[, 4] == 2), env)
+}
+
 # Run model_load() for the calling test only.
 local_model_load <- function(loc, env = parent.frame()) {
   local_restore_globals(env)

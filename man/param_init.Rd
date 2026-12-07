@@ -23,10 +23,18 @@ param_init(
 }
 \arguments{
 \item{PV}{model parameter vector. Its \code{ImmigPrevPivotYr} is the last year
-of the immigrant TB trend that \code{TunLtbiTrend} and \code{TunActTrend}
-tilt; later years decline by \code{ImmigPrevFutLat} and
-\code{ImmigPrevFutAct}, and exogenous infection is scaled to the active trend
-in that year. Without \code{ImmigPrevPivotYr} the year is 2020.}
+ of the immigrant TB trend that \code{TunLtbiTrend} and \code{TunActTrend}
+ tilt; later years decline by \code{ImmigPrevFutLat} and
+ \code{ImmigPrevFutAct}, and exogenous infection is scaled to the active trend
+ in that year. Without \code{ImmigPrevPivotYr} the year is 2020.
+
+ Its \code{Dx} coefficients shape the attendance curve of the diagnosis
+ rate. With \code{DxEndYr}, the curve is fitted through that year and held
+ after, and the set needs as many coefficients as \code{model_load} built.
+ Without \code{DxEndYr}, \code{Dx1} to \code{Dx5} fit the curve through 2010
+ and it continues its 2010 change at a slowing rate; for locations other
+ than the US, the diagnosis rate then moves to its 2010 to 2020 average over
+ 2020 and 2021 and holds it from 2022.}
 
 \item{loc}{location code; the location \code{model_load} loaded}
 

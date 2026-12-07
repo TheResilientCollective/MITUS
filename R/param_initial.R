@@ -59,6 +59,14 @@ tilted_immigrant_tb_trend <- function(trend, steepness, future, pivot) {
 #'  tilt; later years decline by \code{ImmigPrevFutLat} and
 #'  \code{ImmigPrevFutAct}, and exogenous infection is scaled to the active trend
 #'  in that year. Without \code{ImmigPrevPivotYr} the year is 2020.
+#'
+#'  Its \code{Dx} coefficients shape the attendance curve of the diagnosis
+#'  rate. With \code{DxEndYr}, the curve is fitted through that year and held
+#'  after, and the set needs as many coefficients as \code{model_load} built.
+#'  Without \code{DxEndYr}, \code{Dx1} to \code{Dx5} fit the curve through 2010
+#'  and it continues its 2010 change at a slowing rate; for locations other
+#'  than the US, the diagnosis rate then moves to its 2010 to 2020 average over
+#'  2020 and 2021 and holds it from 2022.
 #'@param loc location code; the location \code{model_load} loaded
 #'@param Int1 boolean for intervention 1
 #'@param Int2 boolean for intervention 2
@@ -105,6 +113,7 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
     stop("param_init() for '", loc, "' needs model_load(\"", loc, "\"); '", series$loc,
          "' is loaded", call. = FALSE)
   }
+  check_attendance_coefficients(PV)
   InitPop <- series$init_pop
   NetMig <- series$net_migration
   ################################################################################
@@ -605,23 +614,7 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
   RRdxAge       <- 1+(c(rep(1,6),cumprod(seq(1.05,1.3,length.out=5)))-1)*TunRRdxAge
 
   #######################         ATTENDANCE RATE           ########################
-  n_Spln   <- 5;
-  n_Stps   <- year_to_idx(2010);
-  dif_pen   <- 1 # quadratic spline
-  # Working...
-  x1    <- seq(1,n_Stps);
-  k1  <- seq(min(x1),max(x1),length=n_Spln-dif_pen)
-  dk1   <- k1[2]-k1[1] ;
-  k1  <- c(k1[1]-dk1*((dif_pen+1):1),k1,k1[n_Spln-dif_pen]+dk1*(1:(dif_pen+1)))
-  SpMat <- matrix(NA,nrow=n_Stps,ncol=n_Spln);
-
-  for(i in 1:n_Spln){
-    SpMat[,i] <- bspline(x=x1,k=k1,m=dif_pen,i=i)
-  }
-
-  DxPri          <- (seq(0.5,4,length.out=5)-0.75)*3.5/2.626+0.25  # Prior from 0.5 t to 4.0
-  rDx            <- c(SpMat%*%(DxPri+c(PV["Dx1"],PV["Dx2"],PV["Dx3"],PV["Dx4"],PV["Dx5"])),year_to_idx(2011):year_to_idx(2100))
-  rDx[year_to_idx(2011):year_to_idx(2100)]    <- rDx[year_to_idx(2010)] + (rDx[year_to_idx(2010)]-rDx[year_to_idx(2009)])*cumsum((0.75^(1:90)))
+  rDx            <- attendance_curve(PV)
   rDxt0          <- SmoCurve(rDx)/12;
   rDxt1          <- cbind(rDxt0,rDxt0)
   rDxt1<-rDxt1[1:month,]
@@ -631,7 +624,7 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
   rDxt[,2]       <- (rDxt[,1]-min(rDxt[,1]))/PV["rrDxH"]+min(rDxt[,1]) #check this with Nick
   colnames(rDxt) <- c("Active","Active_HighRisk")
 
-  if (loc != "US"){
+  if (loc != "US" && !"DxEndYr" %in% names(PV)) {
      rDxt<-adj_rDxt(rDxt)
   }
   #### #### #### INT 3 #### #### #### #### #### #### #### #### #### #### #### #### #### #### ####

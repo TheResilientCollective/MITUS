@@ -19,9 +19,16 @@ the calibration data use only the data years present in \code{names(wts)},
 so this sets the most recent year of data those targets can use.
 Calibration simulates through this year unless a later
 \code{calib_end_year} is given. Where the parameter file has
-\code{ImmigPrevPivotYr}, this year also becomes its value in \code{P}, so a
-calibration tilts the immigrant TB trend through its last weighted year
-and stores that year in the parameter sets it returns.}
+\code{ImmigPrevPivotYr} or \code{DxEndYr}, this year also becomes their
+value in \code{P}, so a calibration tilts the immigrant TB trend and fits
+the attendance curve of the diagnosis rate through its last weighted year,
+and stores that year in the parameter sets it returns. Where the
+parameter file has \code{DxEndYr}, the parameters and start values also
+get one attendance curve coefficient, \code{Dx1}, \code{Dx2}, and so on,
+for each basis function the curve needs through this year: five through
+2010, six through 2030, and one more for each further 20 years.
+\code{param_init} then stops for a parameter set with \code{DxEndYr} and
+a different number of coefficients.}
 }
 \value{
 NULL, invisibly
