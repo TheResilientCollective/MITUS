@@ -4,7 +4,13 @@
 \alias{model_load}
 \title{Load calibration data and inputs for a location}
 \usage{
-model_load(loc = "US", data_dir = NULL, last_weight_year = 2019)
+model_load(
+  loc = "US",
+  data_dir = NULL,
+  last_weight_year = 2019,
+  input_through = NULL,
+  forward_rules = NULL
+)
 }
 \arguments{
 \item{loc}{location code: \code{"US"}, a state USPS code, or the code of
@@ -29,6 +35,37 @@ for each basis function the curve needs through this year: five through
 2010, six through 2030, and one more for each further 20 years.
 \code{param_init} then stops for a parameter set with \code{DxEndYr} and
 a different number of coefficients.}
+
+\item{input_through}{named last years to use from the inputs, as a numeric
+vector or list, e.g. \code{c(births = 2023, immigration = 2024)}. Names
+are \code{mortality}, \code{immigration}, \code{immigration_age_dist},
+\code{births}, \code{immigrant_tb_trend}, \code{tx_default} and
+\code{tx_quality}. Each year must fall within its input's years. An input
+not named is used through its last year, or the fixed year above for the
+package's own files.}
+
+\item{forward_rules}{named forward rules, as a character vector or list,
+e.g. \code{c(births = "hold", diagnosis = "slope")}. Names are those of
+\code{input_through} and \code{diagnosis}. Each rule is one of
+\describe{
+  \item{\code{"ppml"}}{PPML's rule, the default for inputs: background
+    mortality declines by a fixed yearly rate for each age group,
+    immigration volume grows 0.5\% a year, the immigrant TB prevalence
+    trend declines 1.5\% a year, and the other inputs hold their last
+    value. For \code{diagnosis}, the attendance curve continues its last
+    yearly change, shrinking it by 25\% a year.}
+  \item{\code{"hold"}}{holds the last value used; the default for
+    \code{diagnosis}}
+  \item{\code{"slope"}}{continues the average yearly change in the log
+    of the value over the last five years used. Background mortality
+    continues each age group's change.}
+}
+The immigrant age distribution and the treatment inputs are proportions
+and take only \code{"ppml"} or \code{"hold"}, which are the same for
+them. The \code{diagnosis} rule applies after \code{DxEndYr} and only to
+parameter sets with \code{DxEndYr}. The parameters \code{ImmigPrevFutLat}
+and \code{ImmigPrevFutAct} add their own yearly change to the immigrant TB
+trend after \code{ImmigPrevPivotYr}, whatever the rule.}
 }
 \value{
 NULL, invisibly
@@ -41,24 +78,17 @@ calibration data its likelihood uses. State and county calibration reads one
 location's targets with \code{calib_targets}.
 }
 \details{
-Each input is read by its years. An input that reaches 2100 is used as
-given; an input that stops earlier is used through its last year, and later
-years are forecast by fixed rules, all set at the top of
-\code{R/input_series.R}:
-\itemize{
-  \item background mortality declines by a fixed yearly rate for each age group
-  \item immigration volume grows 0.5\% a year
-  \item the immigrant age distribution holds its last year
-  \item births hold their last value
-  \item the immigrant TB prevalence trend declines 1.5\% a year
-  \item treatment default and quality hold their last values
-  \item the aging denominators hold the end of their smoothed curve
-}
+Each input is read by its years and used through its last year, or through
+an earlier year given in \code{input_through}. Later years through 2100 are
+forecast by the input's forward rule from \code{forward_rules}. An input
+that reaches 2100 with no year given is used as given. The aging
+denominators hold the end of their smoothed curve.
+
 Background mortality takes the location's life-table rates for the years its
 life table covers. The package's own state and national model input files
 hold PPML's forecasts after their data, so from these files mortality is used
-through 2016 and immigration through 2019 (2017 for the US), and later years
-are forecast. The 2020 pandemic immigration reduction applies only where
-immigration is forecast from 2020, that is, where its input stops before
-2020.
+through 2016 and immigration through 2019 (2017 for the US) unless
+\code{input_through} gives other years. The 2020 pandemic immigration
+reduction applies only where immigration is forecast from 2020, that is,
+where it is used through a year before 2020.
 }

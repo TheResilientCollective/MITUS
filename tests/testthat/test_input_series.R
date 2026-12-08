@@ -126,7 +126,10 @@ test_that("model_load builds the location's input series", {
   series <- input_series()
   expect_identical(series$loc, "CA")
   expect_identical(series$input_through,
-                   c(mortality = 2016, immigration = 2019, immigrant_tb_trend = 2018L))
+                   c(mortality = 2016L, immigration = 2019L, immigration_age_dist = 2100L,
+                     births = 2100L, immigrant_tb_trend = 2018L, tx_default = 2012L,
+                     tx_quality = 2011L))
+  expect_identical(series$forward_rules, default_forward_rules)
   expect_identical(nrow(series$mortality), 151L)
   expect_gte(nrow(series$mortality_monthly), year_month_to_idx(2100, 1))
   expect_identical(names(series$tx_default)[c(1, length(series$tx_default))], c("1993", "2100"))
@@ -164,7 +167,7 @@ test_that("mortality through 2100 is used as given beyond the life table years",
   later <- year_to_idx(2017):151
   expect_identical(unname(given[later, ]), unname(file_rates[later, ]))
   legacy <- location_mortality("CA", Inputs$BgMort, through = 2016)
-  expect_identical(attr(legacy, "input_through"), 2016)
+  expect_identical(attr(legacy, "input_through"), 2016L)
   expect_identical(legacy[year_to_idx(2016), ], given[year_to_idx(2016), ])
   expect_equal(legacy[year_to_idx(2017), ], given[year_to_idx(2016), ] * (1 - mortality_declines))
 })
@@ -195,11 +198,92 @@ test_that("a location's own model input file is used as given", {
   local_model_load("CA")
   own <- build_input_series("CA", Inputs, legacy = FALSE)
   expect_identical(own$input_through,
-                   c(mortality = 2100L, immigration = 2100L, immigrant_tb_trend = 2018L))
+                   c(mortality = 2100L, immigration = 2100L, immigration_age_dist = 2100L,
+                     births = 2100L, immigrant_tb_trend = 2018L, tx_default = 2012L,
+                     tx_quality = 2011L))
   expect_identical(own$immigration, annual_values(Inputs$ImmigInputs$TotByYear))
 })
 
 test_that("the package's own data files are recognised", {
   expect_true(is_package_file(system.file("ST", "ST_PopCountsByAge.rds", package = "MITUS")))
   expect_false(is_package_file(withr::local_tempfile(fileext = ".rds", lines = "")))
+})
+
+test_that("forward rules apply PPML's rule, hold the last value or continue the recent slope", {
+  x <- annual_values(c(rep(1, 70), 1, 2, 4, 8, 16, 32))
+  expect_identical(forecast_births(x, "hold")[["2026"]], 32)
+  expect_equal(forecast_births(x, "slope")[c("2026", "2027")], c(`2026` = 64, `2027` = 128))
+  expect_equal(forecast_immigration(x, "ppml")[["2026"]], 32 * (1 + immigration_growth))
+  expect_equal(forecast_immigration(x, "hold")[["2100"]], 32)
+  burden <- x / (90 / 1e5)
+  expect_equal(immigrant_tb_trend(burden, "CA", "slope")[["2026"]], 64)
+  expect_error(forecast_births(annual_values(1:3), "slope"), "needs 6 years of values")
+  expect_error(forecast_births(annual_values(c(rep(1, 75), 0)), "slope"), "needs positive values")
+})
+
+test_that("mortality forward rules apply to each age group", {
+  mortality <- matrix(0.01, 151, 11)
+  mortality[year_to_idx(2015:2020), 2] <- 0.01 * 2^(0:5)
+  held <- forecast_mortality(mortality, 2021, "hold")
+  expect_identical(held[year_to_idx(2100), ], mortality[year_to_idx(2020), ])
+  sloped <- forecast_mortality(mortality, 2021, "slope")
+  expect_equal(sloped[year_to_idx(2021), 1:2], c(0.01, 0.64))
+  expect_identical(sloped[year_to_idx(2020), ], mortality[year_to_idx(2020), ])
+})
+
+test_that("forward rules default to PPML's for inputs and hold for diagnosis", {
+  expect_identical(resolve_forward_rules(NULL), default_forward_rules)
+  rules <- resolve_forward_rules(list(births = "slope", diagnosis = "ppml"))
+  expect_identical(rules[c("births", "diagnosis", "mortality")],
+                   c(births = "slope", diagnosis = "ppml", mortality = "ppml"))
+  expect_error(resolve_forward_rules(c(birth = "hold")), "needs values named once each")
+  expect_error(resolve_forward_rules("hold"), "needs values named once each")
+  expect_error(resolve_forward_rules(c(births = "up")), "must be one of ppml, hold, slope")
+  expect_error(resolve_forward_rules(c(tx_default = "slope")),
+               "take the forward rule ppml or hold, not slope: tx_default")
+})
+
+test_that("given input years replace the package files' fixed years", {
+  legacy <- c(mortality = 2016, immigration = 2019)
+  through <- resolve_input_through(c(immigration = 2017, births = 2023), legacy)
+  expect_identical(through[c("mortality", "immigration", "births", "tx_default")],
+                   c(mortality = 2016L, immigration = 2017L, births = 2023L, tx_default = NA))
+  expect_error(resolve_input_through(c(births = 2023.5)), "must be whole years")
+  expect_error(resolve_input_through(c(births = 1900)), "from 1950 to 2100")
+  expect_error(resolve_input_through(c(death = 2020)), "needs values named once each")
+})
+
+test_that("an input is cut at its given year and forecast after", {
+  x <- annual_values(seq_len(76))
+  expect_identical(last_year(through_year(x, 2020)), 2020L)
+  expect_error(through_year(x, 2030, "births"),
+               "The births input runs from 1950 to 2025, so it cannot be used through 2030")
+  dist <- matrix(seq_len(11 * 76), 11, 76, dimnames = list(NULL, 1950:2025))
+  cut <- immigration_age_dist(dist, 2020)
+  expect_identical(cut[, year_to_idx(2100)], dist[, "2020"])
+  expect_identical(cut[, year_to_idx(2020)], dist[, "2020"])
+  held <- held_to_end(cbind(1993:2000, 1:8 / 10), 1995)
+  expect_identical(unname(held[c("1995", "1996", "2100")]), c(0.3, 0.3, 0.3))
+  mortality <- cbind(1950:2024, matrix(0.01, 75, 11))
+  expect_identical(attr(location_mortality("ZZ", mortality, 2020), "input_through"), 2020L)
+  expect_error(location_mortality("ZZ", mortality, 2030), "runs from 1950 to 2024")
+})
+
+test_that("model_load cuts inputs and sets forward rules", {
+  local_model_load("CA", input_through = c(births = 2020, tx_default = 2010),
+                   forward_rules = c(births = "slope", diagnosis = "ppml"))
+  series <- input_series()
+  expect_identical(series$input_through[c("births", "tx_default", "mortality")],
+                   c(births = 2020L, tx_default = 2010L, mortality = 2016L))
+  expect_identical(series$forward_rules[c("births", "diagnosis")],
+                   c(births = "slope", diagnosis = "ppml"))
+  births <- forecast_births(through_year(annual_values(Inputs$Births), 2020), "slope")
+  expect_equal(series$births, SmoCurve(births))
+  expect_identical(unname(series$tx_default[c("2010", "2100")]),
+                   rep(Inputs$TxInputs[[1]][Inputs$TxInputs[[1]][, 1] == 2010, 2], 2))
+})
+
+test_that("model_load stops on a bad setting before reading files", {
+  expect_error(model_load("CA", forward_rules = c(births = "up")), "must be one of")
+  expect_error(model_load("CA", input_through = c(births = 1900)), "from 1950 to 2100")
 })

@@ -31,6 +31,37 @@ test_that("the curve with DxEndYr is fitted through that year and held after", {
   expect_equal(early[57:151], rep(early[[56]], 95))
 })
 
+test_that("the curve after DxEndYr follows its forward rule", {
+  pv <- c(dx, Dx6 = 0.7, DxEndYr = 2025)
+  held <- attendance_curve(pv)
+  expect_identical(attendance_curve(pv, "hold"), held)
+  sloped <- attendance_curve(pv, "slope")
+  expect_identical(sloped[1:76], held[1:76])
+  change <- log(held[[76]] / held[[71]]) / 5
+  expect_equal(sloped[77:78], held[[76]] * exp(change * 1:2))
+  slowing <- attendance_curve(pv, "ppml")
+  expect_equal(slowing[[77]], held[[76]] + 0.75 * (held[[76]] - held[[75]]))
+  expect_identical(attendance_curve(dx, "slope"), attendance_curve(dx))
+})
+
+test_that("param_init takes the diagnosis rule model_load set", {
+  local_restore_globals()
+  rdxt <- function() {
+    # A falling curve, so the slope rule takes it below its 1950-2025 low.
+    p <- replace(P, c("Dx5", "Dx6"), c(-2, -4))
+    param_init(p, "CA", prg_chng = def_prgchng(p), ttt_list = def_ttt())$rDxt
+  }
+  suppressWarnings(model_load("CA", last_weight_year = 2025))
+  held <- rdxt()
+  suppressWarnings(model_load("CA", last_weight_year = 2025,
+                              forward_rules = c(diagnosis = "slope")))
+  sloped <- rdxt()
+  june <- function(year) year_to_idx(year) * 12 - 6
+  # Smoothing the yearly curve into months leaves differences near 1e-5.
+  expect_equal(sloped[june(2020), ], held[june(2020), ], tolerance = 1e-4)
+  expect_lt(sloped[june(2040), 1], held[june(2040), 1])
+})
+
 test_that("the curve stops unless its coefficients match DxEndYr", {
   expect_error(attendance_curve(c(dx, DxEndYr = 2025)), "needs Dx1 to Dx6, not Dx1 to Dx5")
   expect_error(attendance_curve(c(dx, Dx7 = 0, DxEndYr = 2025)), "without a gap")

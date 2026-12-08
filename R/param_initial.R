@@ -614,14 +614,22 @@ param_init <- function(PV, loc, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0
   RRdxAge       <- 1+(c(rep(1,6),cumprod(seq(1.05,1.3,length.out=5)))-1)*TunRRdxAge
 
   #######################         ATTENDANCE RATE           ########################
-  rDx            <- attendance_curve(PV)
+  rDx            <- attendance_curve(PV, series$forward_rules[["diagnosis"]])
   rDxt0          <- SmoCurve(rDx)/12;
   rDxt1          <- cbind(rDxt0,rDxt0)
   rDxt1<-rDxt1[1:month,]
 
   # Put it all together
   rDxt           <- 1/(1/rDxt1+DelaySp)*SensSp
-  rDxt[,2]       <- (rDxt[,1]-min(rDxt[,1]))/PV["rrDxH"]+min(rDxt[,1]) #check this with Nick
+  # The high-risk rate scales each month's rate above the lowest monthly rate.
+  # With DxEndYr the lowest rate comes from the months through DxEndYr, so the
+  # diagnosis forward rule changes no month before it.
+  low_through <- nrow(rDxt)
+  if ("DxEndYr" %in% names(PV)) {
+    low_through <- min(low_through, year_month_to_idx(attendance_end_year(PV), 12))
+  }
+  low_rate       <- min(rDxt[seq_len(low_through), 1])
+  rDxt[, 2]      <- (rDxt[, 1] - low_rate) / PV["rrDxH"] + low_rate # check this with Nick
   colnames(rDxt) <- c("Active","Active_HighRisk")
 
   if (loc != "US" && !"DxEndYr" %in% names(PV)) {

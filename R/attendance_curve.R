@@ -80,25 +80,26 @@ attendance_fitted_coefficients <- function(PV) {
 #' shrinking it by 25\% a year.
 #'
 #' A parameter set with \code{DxEndYr} has one \code{Dx} for each basis
-#' function nonzero through that year, and the curve runs through it and holds
-#' that year's value after. Stops unless the count matches the year. The
+#' function nonzero through that year, and the curve runs through it and
+#' follows \code{rule} after. Stops unless the count matches the year. The
 #' first five basis functions match the curve without \code{DxEndYr}, so
 #' through 2010 the two curves are equal.
 #'
 #' @param PV model parameter vector, named
+#' @param rule forward rule after \code{DxEndYr}: \code{"hold"} holds that
+#'   year's value, \code{"slope"} continues the curve's recent yearly change in
+#'   log, and \code{"ppml"} continues its last yearly change, shrinking it by
+#'   25\% a year. A parameter set without \code{DxEndYr} ignores it.
 #' @return yearly attendance rate, 1950 to 2100
 #' @noRd
-attendance_curve <- function(PV) {
+attendance_curve <- function(PV, rule = "hold") {
   years <- seq_len(year_to_idx(2100))
   if (!"DxEndYr" %in% names(PV)) {
     fitted <- seq_len(year_to_idx(2010))
     knots <- year_to_idx(1950) + attendance_knot_spacing * (-2:5)
     basis <- sapply(1:5, function(i) bspline(x = fitted, k = knots, m = 1, i = i))
     curve <- c(basis %*% (attendance_baseline + PV[paste0("Dx", 1:5)]))
-    last <- curve[[length(fitted)]]
-    step <- last - curve[[length(fitted) - 1]]
-    later <- seq_len(length(years) - length(fitted))
-    return(c(curve, last + step * cumsum(0.75^later)))
+    return(c(curve, slowing_change(curve, length(years) - length(fitted))))
   }
   end <- attendance_end_year(PV)
   dx <- attendance_fitted_coefficients(PV)
@@ -109,7 +110,15 @@ attendance_curve <- function(PV) {
                          numeric(length(fitted))), ncol = n)
   baseline <- c(attendance_baseline, rep(attendance_baseline[[5]], max(0, n - 5)))[seq_len(n)]
   curve <- c(basis %*% (baseline + PV[dx]))
-  c(curve, rep(curve[[length(curve)]], length(years) - length(fitted)))
+  c(curve, forward_values(curve, length(years) - length(fitted), rule, slowing_change))
+}
+
+#' Return the values that continue a curve's last yearly change for \code{n}
+#' years, shrinking the change by 25\% a year
+#' @noRd
+slowing_change <- function(x, n) {
+  last <- x[[length(x)]]
+  last + (last - x[[length(x) - 1]]) * cumsum(0.75^seq_len(n))
 }
 
 #' Draw start values for added attendance curve coefficients

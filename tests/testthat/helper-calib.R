@@ -48,9 +48,9 @@ local_drop_parameters <- function(drop, env = parent.frame()) {
 }
 
 # Run model_load() for the calling test only.
-local_model_load <- function(loc, env = parent.frame()) {
+local_model_load <- function(loc, ..., env = parent.frame()) {
   local_restore_globals(env)
-  suppressWarnings(model_load(loc))
+  suppressWarnings(model_load(loc, ...))
 }
 
 # Progression parameters with a different value in row 3, the row the
