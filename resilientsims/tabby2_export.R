@@ -4,15 +4,23 @@
 #' (parameter set x year x output, see scenarios.R) into one
 #' {LOC}_tabby2_ui_data.json per location in the v2 schema the hub explorer reads:
 #' `meta` (scenarios, measures, groups, years, location) plus a flat `series`
-#' list, each series holding one value per year 2022-2050 for one
+#' list, each series holding one value per export year for one
 #' scenario x measure x nativity x age group. Values are derived from the
 #' 858-column model output by name and averaged over the parameter sets.
 
 library(jsonlite)
 
 TABBY2_YEARS_ALL <- 1950:2050
-TABBY2_YEARS_OUT <- 2022:2050
-TABBY2_SUMMARY_YEARS <- c(2022, 2025, 2030, 2040, 2050)
+TABBY2_START_YEARS <- 2022:2050
+TABBY2_SUMMARY_YEARS <- c(2025, 2030, 2040, 2050)
+
+#' Export years: the year the scenarios start through the last model year.
+tabby2_export_years <- function(intv_yr) intv_yr:max(TABBY2_YEARS_ALL)
+
+#' Summary time points: the first export year, then the fixed years after it.
+tabby2_summary_years <- function(intv_yr) {
+  c(intv_yr, TABBY2_SUMMARY_YEARS[TABBY2_SUMMARY_YEARS > intv_yr])
+}
 
 TABBY2_BANDS <- c("0_4", "5_14", "15_24", "25_34", "35_44", "45_54", "55_64",
                   "65_74", "75_84", "85_94", "95p")
@@ -139,10 +147,10 @@ measures_for <- function(m) {
 }
 
 #' Series for one scenario array (parameter set x year x output), averaged over
-#' the parameter sets and restricted to the export years.
-scenario_series <- function(loc, loc_label, scenario_id, arr) {
+#' the parameter sets and restricted to `years`.
+scenario_series <- function(loc, loc_label, scenario_id, arr, years) {
   n_sets <- dim(arr)[1]
-  keep <- TABBY2_YEARS_ALL %in% TABBY2_YEARS_OUT
+  keep <- TABBY2_YEARS_ALL %in% years
   per_set <- lapply(seq_len(n_sets), function(i) measures_for(arr[i, , ]))
   out <- list()
   for (key in names(per_set[[1]])) {
@@ -197,19 +205,22 @@ custom_scenario_meta <- function(spec, ParMatrix) {
 
 #' Assemble the v2 payload for one location from a named list of scenario arrays.
 #' `intv_yr` is the year the built-in scenarios start and custom changes start by
-#' default; `scenarios` carries the metadata for the ids in `raw`; `extra_meta` is
-#' appended to meta.
+#' default, and the first year of every series; `scenarios` carries the metadata
+#' for the ids in `raw`; `extra_meta` is appended to meta.
 tabby2_ui_payload <- function(loc, raw, basis, intv_yr, loc_label = location_label(loc),
                               scenarios = scenario_meta(names(raw), intv_yr),
                               extra_meta = list()) {
   n_sets <- dim(raw[[1]])[1]
+  years <- tabby2_export_years(intv_yr)
   series <- list()
-  for (s in names(raw)) series <- c(series, scenario_series(loc, loc_label, s, raw[[s]]))
+  for (s in names(raw)) {
+    series <- c(series, scenario_series(loc, loc_label, s, raw[[s]], years))
+  }
   groups <- unique(vapply(scenarios, function(s) s$group, character(1)))
   list(
     meta = c(list(
       generated = format(Sys.Date(), "%Y-%m-%d"), model = "MITUS", schema_version = 2,
-      years = TABBY2_YEARS_OUT, summary_years = TABBY2_SUMMARY_YEARS,
+      years = years, summary_years = tabby2_summary_years(intv_yr),
       intervention_start_year = intv_yr,
       locations = list(list(code = loc, label = loc_label, parameter_sets = n_sets,
                             basis = basis)),

@@ -321,9 +321,9 @@ main <- function() {
   if (exists("Par") && !is.null(Par)) cat("  Par dimensions:", dim(Par), "\n")
 
   intv_yr <- int_param(params, "intv_yr", formals(OutputsInt)$intv_yr)
-  if (!intv_yr %in% TABBY2_YEARS_OUT) {
-    stop("Parameter 'intv_yr' must be a year from ", min(TABBY2_YEARS_OUT), " to ",
-         max(TABBY2_YEARS_OUT))
+  if (!intv_yr %in% TABBY2_START_YEARS) {
+    stop("Parameter 'intv_yr' must be a year from ", min(TABBY2_START_YEARS), " to ",
+         max(TABBY2_START_YEARS))
   }
   cat("  Scenario start year:", intv_yr, "\n")
 
