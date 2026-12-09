@@ -15,7 +15,9 @@
 #'@param Scen1 boolean for scenario 1
 #'@param Scen2 boolean for scenario 2
 #'@param Scen3 boolean for scenario 3
-#'@param prg_chng vector of program change values
+#'@param prg_chng program change values, named as in \code{def_prgchng}. NULL
+#'  takes each parameter set's own default values, which leave the programs
+#'  unchanged
 #'@param ttt_list list of targeted testing and treatment values
 #'@param par2020 the 2020 pandemic adjustments: the fractional reductions in
 #'  immigration (Immig), diagnosis (Dxt) and transmission (Trans) from March 2020
@@ -29,7 +31,7 @@
 #'@export
 OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950, endyr=2050,
                          Int1=0,Int2=0,Int3=0,Int4=0,Int5=0,Scen1=0,Scen2=0,Scen3=0,
-                         prg_chng=def_prgchng(Par[1,]), ttt_list=def_ttt(), care_cascade = def_care_cascade(),
+                         prg_chng = NULL, ttt_list = def_ttt(), care_cascade = def_care_cascade(),
                          par2020 = NULL, intv_yr = 2022)
 {
   if(min(dim(as.data.frame(ParMatrix)))==1) {
@@ -39,6 +41,7 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
   names(Par1) <- colnames(ParMatrix) }
 
   P <- Par1
+  if (is.null(prg_chng)) prg_chng <- def_prgchng(P)
 
   Int1 <<- Int1;
   Int2 <<- Int2;
@@ -106,7 +109,9 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
 #'@param Scen1 boolean for scenario 1
 #'@param Scen2 boolean for scenario 2
 #'@param Scen3 boolean for scenario 3
-#'@param prg_chng vector of program change values
+#'@param prg_chng program change values, named as in \code{def_prgchng}. NULL
+#'  takes each parameter set's own default values, which leave the programs
+#'  unchanged
 #'@param ttt_list list of targeted testing and treatment values
 #'@param par2020 the 2020 pandemic adjustments: the fractional reductions in
 #'  immigration (Immig), diagnosis (Dxt) and transmission (Trans) from March 2020
@@ -120,7 +125,7 @@ OutputsZint <-  function(samp_i=1,ParMatrix,loc, output_month = 11, startyr=1950
 #'@export
 OutputsInt <- function(loc, ParMatrix, n_cores = 1, output_month = 11, startyr = 1950,
                        endyr = 2050, Int1 = 0, Int2 = 0, Int3 = 0, Int4 = 0, Int5 = 0,
-                       Scen1 = 0, Scen2 = 0, Scen3 = 0, prg_chng, ttt_list, par2020 = NULL,
+                       Scen1 = 0, Scen2 = 0, Scen3 = 0, prg_chng = NULL, ttt_list, par2020 = NULL,
                        care_cascade = def_care_cascade(), intv_yr = 2022) {
   if(min(dim(as.data.frame(ParMatrix)))==1) {
     out <- OutputsZint(samp_i = 1, ParMatrix = ParMatrix, loc = loc,

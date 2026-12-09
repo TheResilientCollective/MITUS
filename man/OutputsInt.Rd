@@ -19,7 +19,7 @@ OutputsInt(
   Scen1 = 0,
   Scen2 = 0,
   Scen3 = 0,
-  prg_chng,
+  prg_chng = NULL,
   ttt_list,
   par2020 = NULL,
   care_cascade = def_care_cascade(),
@@ -55,7 +55,9 @@ OutputsInt(
 
 \item{Scen3}{boolean for scenario 3}
 
-\item{prg_chng}{vector of program change values}
+\item{prg_chng}{program change values, named as in \code{def_prgchng}. NULL
+takes each parameter set's own default values, which leave the programs
+unchanged}
 
 \item{ttt_list}{list of targeted testing and treatment values}
 

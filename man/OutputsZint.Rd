@@ -20,7 +20,7 @@ OutputsZint(
   Scen1 = 0,
   Scen2 = 0,
   Scen3 = 0,
-  prg_chng = def_prgchng(Par[1, ]),
+  prg_chng = NULL,
   ttt_list = def_ttt(),
   care_cascade = def_care_cascade(),
   par2020 = NULL,
@@ -56,7 +56,9 @@ OutputsZint(
 
 \item{Scen3}{boolean for scenario 3}
 
-\item{prg_chng}{vector of program change values}
+\item{prg_chng}{program change values, named as in \code{def_prgchng}. NULL
+takes each parameter set's own default values, which leave the programs
+unchanged}
 
 \item{ttt_list}{list of targeted testing and treatment values}
 
