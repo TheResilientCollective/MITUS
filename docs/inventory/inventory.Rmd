@@ -1,0 +1,597 @@
+---
+params:
+  loc: "SanDiego"
+  data_dir: ""
+  last_weight_year: 0
+output:
+  md_document:
+    variant: gfm
+---
+
+```{r setup, include = FALSE}
+# Lists everything the model reads for one location and where each value comes
+# from, and writes it as {loc}.md beside this file.
+#
+# Render from the repository root, with the package installed from the same
+# commit:
+#
+#   rmarkdown::render("docs/inventory/inventory.Rmd",
+#                     params = list(loc = "SanDiego", data_dir = "<inputs folder>",
+#                                   last_weight_year = 2025),
+#                     output_file = "SanDiego.md")
+#
+# data_dir is the folder that holds the location's own folder, as a full path
+# or a path from the repository root; leave it empty for a location whose data
+# is in the package. last_weight_year is the calibration end year of the fit
+# the document describes; 0 takes model_load()'s default.
+#
+# The rows come from the model: the input object, calib_targets(), the
+# parameter table and the source files in R/. Two files beside this one hold
+# what the model cannot say:
+#   model_items.yml     what each item is, for every location
+#   {loc}_sources.yml   where this location's values come from and when each
+#                       was last checked
+# An item with no entry in a file shows as a gap; an entry that matches no item
+# is listed at the end.
+knitr::opts_chunk$set(echo = FALSE, results = "asis", message = FALSE, warning = FALSE)
+suppressMessages(library(MITUS))
+
+loc <- params$loc
+repo <- normalizePath(file.path("..", ".."))
+data_dir <- if (nzchar(params$data_dir)) {
+  from_repo <- file.path(repo, params$data_dir)
+  normalizePath(if (dir.exists(from_repo)) from_repo else params$data_dir, mustWork = TRUE)
+}
+model_items <- yaml::read_yaml("model_items.yml")
+sources_file <- paste0(loc, "_sources.yml")
+sources <- if (file.exists(sources_file)) yaml::read_yaml(sources_file) else list(items = list())
+
+load_args <- list(loc = loc, data_dir = data_dir)
+if (params$last_weight_year > 0) load_args$last_weight_year <- params$last_weight_year
+suppressMessages(suppressWarnings(do.call(model_load, load_args)))
+series <- MITUS:::input_series()
+targets <- suppressMessages(suppressWarnings(calib_targets(loc, data_dir = data_dir)))
+
+# ---- Source files -----------------------------------------------------------
+r_files <- list.files(file.path(repo, "R"), pattern = "\\.[Rr]$", full.names = TRUE)
+r_lines <- stats::setNames(lapply(r_files, readLines, warn = FALSE), basename(r_files))
+run_path <- unlist(model_items$run_path_files)
+missing_files <- setdiff(run_path, names(r_lines))
+if (length(missing_files) > 0) {
+  stop("model_items.yml names files not in R/: ", toString(missing_files))
+}
+
+# Lines of code, outside comments, that match a pattern: a data frame of file,
+# line and text, files on the run path first.
+code_hits <- function(pattern) {
+  hits <- do.call(rbind, lapply(names(r_lines), function(f) {
+    lines <- r_lines[[f]]
+    i <- which(grepl(pattern, lines, perl = TRUE) & !grepl("^\\s*#", lines))
+    if (length(i) == 0) return(NULL)
+    data.frame(file = f, line = i, text = lines[i], stringsAsFactors = FALSE)
+  }))
+  if (is.null(hits)) return(data.frame(file = character(0), line = integer(0), text = character(0)))
+  hits[order(!hits$file %in% run_path, match(hits$file, run_path), hits$line), ]
+}
+
+# "file:line, line; file:line" for hits on the run path, with a count of hits
+# in other files.
+hit_text <- function(hits, max_lines = 4) {
+  on_path <- hits[hits$file %in% run_path, ]
+  other <- nrow(hits) - nrow(on_path)
+  if (nrow(on_path) == 0) {
+    if (other == 0) return("**no read found by name**")
+    return(paste0("no read on the run path; ", other, " in other files"))
+  }
+  by_file <- vapply(split(on_path$line, factor(on_path$file, unique(on_path$file))), function(l) {
+    paste0(toString(utils::head(l, max_lines)), if (length(l) > max_lines) ", ..." else "")
+  }, character(1))
+  paste(paste0(names(by_file), ":", by_file), collapse = "; ")
+}
+
+# The comment at the end of a line of code, if it has one.
+trailing_comment <- function(text) {
+  if (!grepl("#", text, fixed = TRUE)) return("")
+  trimws(gsub("^#+\\s*", "", sub("^[^#]*", "", text)))
+}
+
+# The title and description from the roxygen block above a function's
+# definition, as one line of text.
+function_doc <- function(fn, file) {
+  lines <- r_lines[[file]]
+  at <- which(startsWith(lines, paste0(fn, " <- function")))
+  if (length(at) != 1) return("")
+  doc <- character(0)
+  i <- at - 1
+  while (i > 0 && startsWith(lines[i], "#'")) {
+    doc <- c(sub("^#' ?", "", lines[i]), doc)
+    i <- i - 1
+  }
+  tag <- which(startsWith(doc, "@"))
+  if (length(tag) > 0) doc <- doc[seq_len(tag[1] - 1)]
+  paragraphs <- vapply(split(doc, cumsum(!nzchar(doc))),
+                       function(p) paste(p[nzchar(p)], collapse = " "), character(1))
+  doc <- paragraphs[nzchar(paragraphs)]
+  if (length(doc) == 0) return("")
+  doc[1] <- paste0(sub("[.:]$", "", doc[1]), ".")
+  gsub("\\\\code\\{([^}]*)\\}", "`\\1`", paste(doc, collapse = " "))
+}
+
+# ---- Tables -----------------------------------------------------------------
+# Escapes dollar signs outside code spans, which pandoc would read as maths.
+escape_dollars <- function(s) {
+  parts <- strsplit(paste0(s, "\001"), "`", fixed = TRUE)[[1]]
+  outside <- seq(1, length(parts), by = 2)
+  parts[outside] <- gsub("$", "\\$", parts[outside], fixed = TRUE)
+  sub("\001", "", paste(parts, collapse = "`"), fixed = TRUE)
+}
+cell <- function(x) {
+  x <- as.character(x)
+  x[is.na(x)] <- ""
+  x <- vapply(x, escape_dollars, character(1), USE.NAMES = FALSE)
+  gsub("\n", " ", gsub("|", "\\|", x, fixed = TRUE), fixed = TRUE)
+}
+show_table <- function(d) {
+  d[] <- lapply(d, cell)
+  cat(knitr::kable(d, format = "pipe", row.names = FALSE), sep = "\n")
+  cat("\n")
+}
+code <- function(x) ifelse(nzchar(x), paste0("`", x, "`"), "")
+
+shape <- function(x) {
+  if (!is.null(dim(x))) paste(dim(x), collapse = " x ") else as.character(length(x))
+}
+
+# The calendar years an object is labelled with, as "first-last", from its
+# names, its column names or a leading year column.
+year_span <- function(x) {
+  as_years <- function(v) {
+    y <- suppressWarnings(as.integer(as.character(v)))
+    if (length(y) > 0 && !anyNA(y) && all(y >= 1900 & y <= 2100)) y else NULL
+  }
+  y <- as_years(names(x))
+  if (is.null(y) && !is.null(dim(x))) {
+    y <- as_years(colnames(x))
+    if (is.null(y)) y <- as_years(x[, 1])
+  }
+  if (is.null(y)) "" else paste0(min(y), "-", max(y))
+}
+
+# The source rows recorded for one item, one table row per part.
+source_rows <- function(id, label) {
+  entry <- sources$items[[id]]
+  if (is.null(entry)) {
+    return(data.frame(Item = label, Years = "", From = "**not recorded**", Source = "", Kind = "",
+                      Checked = "", Issues = "", stringsAsFactors = FALSE))
+  }
+  field <- function(part, name) if (is.null(part[[name]])) "" else as.character(part[[name]])
+  parts <- entry$parts
+  rows <- do.call(rbind, lapply(seq_along(parts), function(i) {
+    data.frame(Item = if (i == 1) label else "", Years = field(parts[[i]], "years"),
+               From = field(parts[[i]], "level"), Source = field(parts[[i]], "source"),
+               Kind = field(parts[[i]], "kind"), Checked = "", Issues = "",
+               stringsAsFactors = FALSE)
+  }))
+  rows$Checked[1] <- if (is.null(entry$checked)) "not yet" else entry$checked
+  rows$Issues[1] <- field(entry, "issues")
+  if (!is.null(entry$note)) {
+    rows <- rbind(rows, data.frame(Item = "", Years = "", From = "", Source = entry$note,
+                                   Kind = "Note", Checked = "", Issues = "",
+                                   stringsAsFactors = FALSE))
+  }
+  rows
+}
+show_sources <- function(ids, labels) {
+  rows <- do.call(rbind, Map(source_rows, ids, labels))
+  names(rows) <- c("Item", "Years", "From", "Source and rule", "Kind", "Last checked", "Issues")
+  show_table(rows)
+}
+recorded <- function(ids) sum(ids %in% names(sources$items))
+checked <- function(ids) {
+  sum(vapply(ids, function(id) !is.null(sources$items[[id]]$checked), logical(1)))
+}
+
+# ---- Files ------------------------------------------------------------------
+file_kinds <- stats::setNames(model_items$files, vapply(model_items$files, `[[`, "", "label"))
+resolved_file <- function(label) {
+  entry <- file_kinds[[label]]
+  find <- sub("{loc}", loc, unlist(entry$find), fixed = TRUE)
+  fallback <- if (length(find) > 1) find[2]
+  f <- suppressWarnings(MITUS:::find_loc_file(find[1], entry$kind, fallback_loc = fallback,
+                                              data_dir = data_dir, required = FALSE))
+  if (is.null(f) || length(f) == 0 || !nzchar(f)) NULL else f
+}
+
+# ---- Model inputs -----------------------------------------------------------
+inputs <- Inputs
+input_items <- do.call(rbind, lapply(names(inputs), function(n) {
+  x <- inputs[[n]]
+  if (is.list(x) && !is.data.frame(x)) {
+    data.frame(id = paste0("input/", n, "/", names(x)), element = paste0(n, "$", names(x)),
+               name = names(x), parent = n, stringsAsFactors = FALSE)
+  } else {
+    data.frame(id = paste0("input/", n), element = n, name = n, parent = "",
+               stringsAsFactors = FALSE)
+  }
+}))
+input_value <- function(i) {
+  if (nzchar(input_items$parent[i])) inputs[[input_items$parent[i]]][[input_items$name[i]]] else
+    inputs[[input_items$name[i]]]
+}
+input_meta <- function(id, field) {
+  v <- model_items$inputs[[id]][[field]]
+  if (is.null(v)) "" else as.character(v)
+}
+
+# ---- Calibration targets ----------------------------------------------------
+location_fields <- MITUS:::location_target_fields
+national_fields <- MITUS:::national_target_fields
+study_fields <- MITUS:::shared_target_fields
+own_calib <- {
+  f <- resolved_file("CalibDat")
+  if (is.null(f)) NULL else readRDS(f)
+}
+# The name a target's source has in the calibration data files.
+file_field <- function(keys) {
+  ifelse(keys %in% names(location_fields), location_fields[keys],
+         ifelse(keys == "deaths_by_age", "deathbyAge file", keys))
+}
+target_ids <- unique(c(as.character(targets$obs$target), as.character(targets$estimates$target),
+                       sub("_data$", "", names(targets$studies))))
+
+# The terms of the likelihood and the fit rows each one reads, taken from the
+# text of fit_llik_terms().
+term_reads <- local({
+  text <- paste(deparse(MITUS:::fit_llik_terms, width.cutoff = 500), collapse = " ")
+  term_start <- "(terms\\[\"[a-z_]+\"\\] <- |[a-z_]+ = )llik_[a-z_0-9]+\\("
+  starts <- gregexpr(term_start, text, perl = TRUE)[[1]]
+  ends <- c(starts[-1] - 1, nchar(text))
+  do.call(rbind, lapply(seq_along(starts), function(i) {
+    piece <- substr(text, starts[i], ends[i])
+    term <- sub("^terms\\[\"", "", sub("(\"\\] <- | = ).*$", "", piece))
+    fn <- sub("\\($", "", regmatches(piece, regexpr("llik_[a-z_0-9]+\\(", piece)))
+    reads <- regmatches(piece, gregexpr("rows\\(\"[a-z_]+\"", piece))[[1]]
+    read_targets <- unique(gsub("rows\\(\"|\"", "", reads))
+    if (length(read_targets) == 0) read_targets <- NA_character_
+    data.frame(term = term, fn = fn, weighted = grepl("wts", piece, fixed = TRUE),
+               target = read_targets, stringsAsFactors = FALSE)
+  }))
+})
+if (!"cases_total" %in% term_reads$term) stop("Could not read the terms from fit_llik_terms()")
+
+# ---- Parameters -------------------------------------------------------------
+param_table <- as.data.frame(ParamInit)
+prior_family <- c("0" = "beta", "1" = "gamma", "2" = "normal")
+param_reads <- lapply(rownames(param_table), function(p) code_hits(paste0("\\[\\[?\"", p, "\"\\]")))
+names(param_reads) <- rownames(param_table)
+
+# Parameters the code reads as a set, by a pattern in their names.
+param_group <- function(p) {
+  for (g in model_items$parameter_groups) if (grepl(g$names, p)) return(g)
+  NULL
+}
+param_read_text <- vapply(rownames(param_table), function(p) {
+  g <- param_group(p)
+  if (is.null(g)) return(hit_text(param_reads[[p]], max_lines = 3))
+  at <- which(grepl(g$text, r_lines[[g$file]], fixed = TRUE))
+  if (length(at) == 0) return("**no read found by name**")
+  paste0(g$file, ":", toString(at), " (", g$note, ")")
+}, character(1))
+unread_params <- rownames(param_table)[!grepl(":", param_read_text, fixed = TRUE)]
+
+# The central 95% of each prior, from the family and the two columns the prior
+# function reads.
+prior_interval <- vapply(seq_len(nrow(param_table)), function(i) {
+  a <- param_table$Par1[i]
+  b <- param_table$Par2[i]
+  q <- switch(prior_family[[as.character(param_table$B0_G1_N2[i])]],
+              beta = stats::qbeta(c(0.025, 0.975), a, b),
+              gamma = stats::qgamma(c(0.025, 0.975), shape = a, rate = b),
+              normal = stats::qnorm(c(0.025, 0.975), a, b))
+  paste(signif(q[1], 3), "to", signif(q[2], 3))
+}, character(1))
+
+# Rows of the parameter file in use that differ from the repository's file of
+# the same name.
+param_file <- resolved_file("ParamInit")
+repo_param_file <- file.path(repo, "inst", "ST", basename(param_file))
+differs <- file.exists(repo_param_file) &&
+  tools::md5sum(param_file) != tools::md5sum(repo_param_file)
+param_file_notes <- if (differs) {
+  used <- as.data.frame(readRDS(param_file))
+  ours <- as.data.frame(readRDS(repo_param_file))
+  status <- function(d, p) {
+    if (!p %in% rownames(d)) return("absent")
+    if (d[p, "Calib"] == 1) "fitted" else paste("fixed at", signif(d[p, 1], 4))
+  }
+  rows <- union(rownames(used), rownames(ours))
+  changed <- rows[vapply(rows, function(p) status(used, p) != status(ours, p), logical(1))]
+  vapply(changed, function(p) {
+    paste0("`", p, "` is ", status(used, p), " here and ", status(ours, p),
+           " in the repository's file")
+  }, character(1))
+}
+
+# ---- Fixed values -----------------------------------------------------------
+# Top-level values that are not functions, in the files model_items.yml names.
+top_level_values <- do.call(rbind, lapply(unlist(model_items$constant_files), function(f) {
+  exprs <- parse(file.path(repo, "R", f), keep.source = TRUE)
+  refs <- attr(exprs, "srcref")
+  do.call(rbind, lapply(seq_along(exprs), function(i) {
+    e <- exprs[[i]]
+    is_assign <- is.call(e) && as.character(e[[1]]) %in% c("<-", "=") && is.name(e[[2]])
+    if (!is_assign) return(NULL)
+    if (is.call(e[[3]]) && identical(e[[3]][[1]], as.name("function"))) return(NULL)
+    value <- paste(deparse(e[[3]], width.cutoff = 500), collapse = " ")
+    short_value <- if (nchar(value) > 110) paste0(substr(value, 1, 107), "...") else value
+    data.frame(Name = code(as.character(e[[2]])), Defined = paste0(f, ":", refs[[i]][1]),
+               Value = code(short_value),
+               stringsAsFactors = FALSE)
+  }))
+}))
+anchors <- do.call(rbind, lapply(model_items$code_values, function(a) {
+  at <- which(grepl(a$text, r_lines[[a$file]], fixed = TRUE))
+  data.frame(What = a$what, Code = code(a$text),
+             Found = if (length(at) == 0) "**not found**" else paste0(a$file, ":", toString(at)),
+             Note = if (is.null(a$note)) "" else a$note, stringsAsFactors = FALSE)
+}))
+
+commit <- tryCatch(system2("git", c("-C", repo, "rev-parse", "--short", "HEAD"), stdout = TRUE,
+                           stderr = FALSE), error = function(e) "unknown")
+input_ids <- input_items$id
+file_ids <- paste0("file/", c("SingleYearLifeTable", "PopCountsByAge"))
+target_source_ids <- paste0("target/", target_ids)
+```
+
+# Model inventory: `r if (is.null(sources$name)) loc else sources$name`
+
+Everything the model reads for `r code(loc)`, and where each value comes from.
+Generated by `docs/inventory/inventory.Rmd` on `r format(Sys.Date())` from code at `r code(commit)``r if (!is.null(data_dir)) paste0(" and the inputs in ", code(basename(data_dir)))`. Do not edit this file: change `model_items.yml` or `r code(sources_file)` and render again.
+
+Calibration end year (`last_weight_year`): `r max(as.integer(names(wts)))`.
+
+The rows are listed from the model itself, so an input, target or parameter that nobody has documented still appears, marked **not recorded**. "Last checked" is the date someone compared the source with what the model reads; "not yet" means nobody has.
+
+## Summary
+
+```{r summary}
+show_table(data.frame(
+  Kind = c("Model inputs", "Input files beside the input object", "Calibration targets",
+           "Likelihood terms", "Parameters", "Fixed values in code"),
+  Items = c(length(input_ids), length(file_ids), length(target_ids),
+            length(unique(term_reads$term)), nrow(param_table),
+            nrow(top_level_values) + nrow(anchors)),
+  `Source recorded` = c(recorded(input_ids), recorded(file_ids), recorded(target_source_ids),
+                        "", "", ""),
+  `Checked` = c(checked(input_ids), checked(file_ids), checked(target_source_ids), "", "", ""),
+  check.names = FALSE
+))
+cat("Of the", nrow(param_table), "parameters,", sum(param_table$Calib == 1), "are fitted and",
+    sum(param_table$Calib != 1), "are fixed.\n")
+```
+
+## 1. Files
+
+The file the model uses for each kind of data, whether it comes from the location's own folder or from the package, and the first 8 characters of its MD5 hash.
+
+```{r files}
+show_table(do.call(rbind, lapply(names(file_kinds), function(kind) {
+  f <- resolved_file(kind)
+  if (is.null(f)) {
+    return(data.frame(Kind = code(kind), Holds = file_kinds[[kind]]$holds, File = "none",
+                      From = "", MD5 = "", stringsAsFactors = FALSE))
+  }
+  data.frame(Kind = code(kind), Holds = file_kinds[[kind]]$holds, File = code(basename(f)),
+             From = if (MITUS:::is_package_file(f)) "package" else "location folder",
+             MD5 = code(substr(unname(tools::md5sum(f)), 1, 8)), stringsAsFactors = FALSE)
+})))
+```
+
+## 2. Model inputs
+
+Values that drive the simulation. "Used through" is the last year taken from the input; later years follow the forward rule (`R/input_series.R`).
+
+### What the model reads
+
+```{r inputs}
+show_table(do.call(rbind, lapply(seq_len(nrow(input_items)), function(i) {
+  id <- input_items$id[i]
+  x <- input_value(i)
+  s <- input_meta(id, "series")
+  name <- input_items$name[i]
+  hits <- code_hits(paste0("(\\[\\[\"", name, "\"\\]\\]|\\$", name, "\\b)"))
+  holds <- input_meta(id, "holds")
+  note <- input_meta(id, "read_note")
+  data.frame(Element = code(input_items$element[i]),
+             Holds = if (nzchar(holds)) holds else "**not described**",
+             Shape = shape(x), `Years in file` = year_span(x),
+             `Used through` = if (nzchar(s)) as.character(series$input_through[[s]]) else "",
+             `Forward rule` = if (nzchar(s)) series$forward_rules[[s]] else "",
+             `Read in` = paste0(hit_text(hits), if (nzchar(note)) paste0(" (", note, ")")),
+             check.names = FALSE, stringsAsFactors = FALSE)
+})))
+```
+
+### Where the values come from
+
+```{r input-sources}
+show_sources(c(input_ids, file_ids),
+             c(code(input_items$element), code(c("SingleYearLifeTable", "PopCountsByAge"))))
+```
+
+## 3. Calibration data
+
+### Fields in the calibration data
+
+Every field the calibration reads, and every field in the location's own file. A field in the file that the calibration does not read changes nothing.
+
+```{r fields}
+field_rows <- rbind(
+  data.frame(field = unname(location_fields), role = "location target", stringsAsFactors = FALSE),
+  data.frame(field = national_fields, role = "national target; the location's file may replace it",
+             stringsAsFactors = FALSE),
+  data.frame(field = study_fields, role = "published study data, the same for every location",
+             stringsAsFactors = FALSE)
+)
+extra <- setdiff(names(own_calib), field_rows$field)
+if (length(extra) > 0) {
+  field_rows <- rbind(field_rows, data.frame(field = extra,
+                                             role = "**not read by the calibration**",
+                                             stringsAsFactors = FALSE))
+}
+field_targets <- vapply(field_rows$field, function(f) {
+  key <- c(names(location_fields)[location_fields == f], f)[1]
+  toString(names(Filter(function(t) key %in% unlist(t$fields), model_items$targets)))
+}, character(1))
+show_table(data.frame(
+  Field = code(field_rows$field), Role = field_rows$role,
+  `Taken from` = vapply(field_rows$field, function(f) {
+    if (f %in% study_fields) return("package")
+    if (f %in% names(own_calib)) return("location file")
+    if (f %in% national_fields) "package, national" else "**missing**"
+  }, character(1)),
+  Shape = vapply(field_rows$field, function(f) {
+    if (f %in% names(own_calib)) shape(own_calib[[f]]) else ""
+  }, character(1)),
+  `Feeds target` = field_targets, check.names = FALSE, stringsAsFactors = FALSE
+))
+```
+
+### Targets and the terms that score them
+
+One row per target as the likelihood sees it: its rows, the years they cover, the years that hold a value, and the term of the likelihood that compares it with the simulation (`R/calib_terms_by_target.R`).
+
+```{r targets}
+span <- function(d) {
+  if (nrow(d) == 0) return("")
+  if (min(d$start) == max(d$end)) return(as.character(min(d$start)))
+  paste0(min(d$start), "-", max(d$end))
+}
+show_table(do.call(rbind, lapply(target_ids, function(t) {
+  o <- targets$obs[targets$obs$target == t, , drop = FALSE]
+  e <- targets$estimates[targets$estimates$target == t, , drop = FALSE]
+  with_value <- o[!is.na(o$value), , drop = FALSE]
+  meta <- model_items$targets[[t]]
+  terms <- unique(term_reads$term[term_reads$target %in% t])
+  data.frame(Target = code(t),
+             Holds = if (is.null(meta$holds)) "**not described**" else meta$holds,
+             Rows = if (nrow(o) + nrow(e) > 0) as.character(nrow(o) + nrow(e)) else "study table",
+             Years = paste0(span(o), span(e)),
+             `Years with a value` = paste0(span(with_value), span(e)),
+             Fields = toString(code(file_field(unlist(meta$fields)))),
+             `Scored by` = if (length(terms) > 0) toString(code(terms)) else "**no term reads it**",
+             check.names = FALSE, stringsAsFactors = FALSE)
+})))
+unread <- unique(term_reads[!term_reads$target %in% c(target_ids, NA), c("term", "target")])
+derived <- unread[unread$target %in% names(model_items$fit_only), , drop = FALSE]
+unknown_rows <- setdiff(unread$target, names(model_items$fit_only))
+if (nrow(derived) > 0) {
+  cat("Terms that read rows built while fitting, not a target of their own:\n\n")
+  for (i in seq_len(nrow(derived))) {
+    cat("- `", derived$term[i], "` reads `", derived$target[i], "`: ",
+        model_items$fit_only[[derived$target[i]]], "\n", sep = "")
+  }
+  cat("\n")
+}
+```
+
+### How each term scores
+
+The description is the documentation of the term's function in `R/calib_terms_by_target.R`. A term with year weights counts recent years more: the weights rise from 0.05 to 1 over the years set in `make_impt_weights()` and end at the calibration end year.
+
+```{r terms}
+term_list <- unique(term_reads[, c("term", "fn", "weighted")])
+show_table(data.frame(
+  Term = code(term_list$term),
+  Reads = vapply(term_list$term, function(t) {
+    toString(code(stats::na.omit(unique(term_reads$target[term_reads$term == t]))))
+  }, character(1)),
+  `How it scores` = vapply(term_list$fn, function(fn) {
+    doc <- function_doc(fn, "calib_terms_by_target.R")
+    if (nzchar(doc)) doc else "**not documented**"
+  }, character(1)),
+  `Year weights` = ifelse(term_list$weighted, "yes", "no"),
+  check.names = FALSE, stringsAsFactors = FALSE
+))
+```
+
+### Where the targets come from
+
+```{r target-sources}
+show_sources(target_source_ids, code(target_ids))
+```
+
+## 4. Parameters
+
+From `r code(basename(param_file))`, as `model_load()` leaves it. A fitted parameter moves within its prior during calibration; a fixed one keeps the value shown, which for the two end-year parameters is the calibration end year. The prior interval is the central 95% of the prior, computed from its family and the two columns the prior function reads (`R/calib_priorfunction.R`). "Read in" lists where the code reads the parameter by name; the note comes from `model_items.yml`, or else from the comment on that line of code. Fitted values are in the location's `Param` file and are left out here.
+
+```{r parameters}
+if (length(param_file_notes) > 0) {
+  cat("This file differs from the repository's file of the same name:\n\n")
+  cat(paste0("- ", param_file_notes, "\n"), sep = "")
+  cat("\n")
+}
+fitted <- param_table$Calib == 1
+show_table(data.frame(
+  Parameter = code(rownames(param_table)),
+  Status = ifelse(fitted, "fitted", "fixed"),
+  `Fixed at` = ifelse(fitted, "", as.character(signif(unname(P[rownames(param_table)]), 4))),
+  Prior = ifelse(fitted, unname(prior_family[as.character(param_table$B0_G1_N2)]), ""),
+  `Prior 95% interval` = ifelse(fitted, prior_interval, ""),
+  `Read in` = param_read_text,
+  Note = vapply(rownames(param_table), function(p) {
+    described <- model_items$parameters[[p]]$note
+    if (!is.null(described)) return(described)
+    h <- param_reads[[p]]
+    notes <- vapply(h$text[h$file %in% run_path], trailing_comment, character(1))
+    notes <- notes[nzchar(notes)]
+    if (length(notes) == 0) "" else notes[1]
+  }, character(1)),
+  check.names = FALSE, stringsAsFactors = FALSE
+))
+```
+
+## 5. Fixed values in code
+
+### Values defined at the top of a file
+
+Every value, other than a function, defined at the top level of these files: `r toString(code(unlist(model_items$constant_files)))`.
+
+```{r constants}
+show_table(top_level_values)
+```
+
+### Values inside functions
+
+These are listed by hand in `model_items.yml`, so this table is only as complete as that list. Each is found again in the code at every render.
+
+```{r anchors}
+show_table(anchors)
+```
+
+## 6. Gaps
+
+```{r gaps}
+gap <- function(title, items) {
+  cat("**", title, "**: ", if (length(items) == 0) "none" else toString(items), "\n\n", sep = "")
+}
+all_source_ids <- c(input_ids, file_ids, target_source_ids)
+gap("Items with no source recorded", code(setdiff(all_source_ids, names(sources$items))))
+gap("Items with a source but never checked",
+    code(Filter(function(id) is.null(sources$items[[id]]$checked),
+                intersect(all_source_ids, names(sources$items)))))
+gap(paste("Entries in", sources_file, "that match no item"),
+    code(setdiff(names(sources$items), all_source_ids)))
+gap("Input elements with no description",
+    code(input_ids[!input_ids %in% names(model_items$inputs)]))
+gap("Entries in model_items.yml that match no input element",
+    code(setdiff(names(model_items$inputs), input_ids)))
+gap("Targets with no description", code(setdiff(target_ids, names(model_items$targets))))
+gap("Fit rows a term reads that are neither a target nor described", code(unknown_rows))
+gap("Parameters the run path never reads by name", code(unread_params))
+gap("Of those, fitted", code(intersect(unread_params, rownames(param_table)[fitted])))
+gap("Fields in the location's calibration file that the calibration does not read", code(extra))
+gap("Code values not found", anchors$What[anchors$Found == "**not found**"])
+gap("Parameter notes in model_items.yml that match no parameter",
+    code(setdiff(names(model_items$parameters), rownames(param_table))))
+```

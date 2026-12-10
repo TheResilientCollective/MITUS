@@ -1,0 +1,310 @@
+# What each item the model reads is, for every location. inventory.Rmd lists
+# the items from the model and joins these descriptions to them by id.
+#
+# Rules:
+# - An input's id is input/<element>, or input/<list>/<element> for an element
+#   of TxInputs or ImmigInputs.
+# - series names the entry of input_names (R/input_series.R) the element
+#   becomes; it gives the element a last year used and a forward rule.
+# - read_note says how the code reads an element that it does not read by name.
+# - A target's fields are the names long_targets() reads (R/calib_targets.R).
+
+# Files on the path from model_load() through calibration and projection.
+# Reads of an input or parameter in these files are listed by line; reads in
+# other files are only counted.
+run_path_files:
+  - data_loadmodel.R
+  - location_utils.R
+  - input_series.R
+  - param_initial.R
+  - param_agingdenominators.R
+  - param_weightedmortality.R
+  - attendance_curve.R
+  - adj_rDxt.R
+  - intervention_programchangedefault.R
+  - intervention_tttsetup.R
+  - process_simulations.R
+  - calib_targets.R
+  - calib_fit.R
+  - calib_terms_by_target.R
+  - calib_likelihood.R
+  - calib_priorfunction.R
+  - calib_optimfunction.R
+  - basic_functions.R
+
+# Files whose top-level values are listed as fixed values.
+constant_files:
+  - input_series.R
+  - attendance_curve.R
+  - calib_targets.R
+  - calib_fit.R
+  - calib_terms_by_target.R
+  - calib_likelihood.R
+
+# Fixed values inside functions. text is searched for exactly, in file.
+code_values:
+  - what: Share of LTBI tests that are IGRA, as the program default
+    file: intervention_programchangedefault.R
+    text: 'DefPrgChngVec[3]<-.50'
+  - what: Share of people testing positive who start LTBI treatment
+    file: intervention_programchangedefault.R
+    text: 'DefPrgChngVec[4]<-.773'
+  - what: LTBI regimen shares, a third each
+    file: intervention_programchangedefault.R
+    text: 'DefPrgChngVec[5]<-(1/3)'
+  - what: Default value of the TB treatment default setting
+    file: intervention_programchangedefault.R
+    text: 'rDef<-rDeft[(2020-1950)+1]'
+    note: 'Reads a monthly series with a yearly index (#39)'
+  - what: Years of the treatment default input, read by position
+    file: intervention_programchangedefault.R
+    text: 'rDef0[44:63]'
+    note: 'Needs TxInputs$Def to hold exactly 1993-2012'
+  - what: Year weights rise from 2000 to their full value in 2019
+    file: location_utils.R
+    text: 'ramp_start   = 2000,'
+    note: 'Fixed years, whatever the calibration end year'
+  - what: IGRA sensitivity for five groups, used in LTBI testing
+    file: param_initial.R
+    text: 'Sens_IGRA <-c(.780,.675,.712,.789,.591)'
+    note: 'The code comment names the Stout paper; the values were not compared with it'
+  - what: IGRA specificity for five groups, used in LTBI testing
+    file: param_initial.R
+    text: 'Spec_IGRA <-c(.979,.958,.989,.985,.931)'
+  - what: Skin test sensitivity for five groups
+    file: param_initial.R
+    text: 'Sens_TST <-c(.726,.540,.691,.807,.570)'
+  - what: Skin test specificity for five groups
+    file: param_initial.R
+    text: 'Spec_TST <-c(.921,.965,.739,.70,.885)'
+  - what: Share of LTBI tests that are IGRA, before any program change
+    file: param_initial.R
+    text: 'IGRA_frc<-.50'
+  - what: Share of people testing positive who start LTBI treatment, in every year
+    file: param_initial.R
+    text: 'pTlInt        <- rep(.773,month)'
+  - what: Built-in LTBI scenario halves the gap to full treatment effectiveness
+    file: param_initial.R
+    text: 'LgtCurve(intv_yr,intv_yr+5, (1-EffLt[intv_m])/2)'
+  - what: Built-in LTBI scenario halves LTBI treatment default
+    file: param_initial.R
+    text: 'LgtCurve(intv_yr,intv_yr+5, pDefLt[intv_m]/2)'
+  - what: Built-in immigrant screening scenario reaches 72% of arrivals
+    file: param_initial.R
+    text: 'pctDoc <- (1-0.28)'
+  - what: Spread of the LTBI treatment total term
+    file: calib_terms_by_target.R
+    text: '(est$upper - est$lower) / 1.96'
+    note: 'Twice the spread a 95% interval gives; PPML''s state code did the same and its national code halved it'
+  - what: LTBI prevalence term counts four times
+    file: calib_terms_by_target.R
+    text: 'sum(stats::dbeta(obs, positive, negative, log = TRUE))) * 4'
+  - what: Model age groups compared with the LTBI survey, 5-14 to 75 and over
+    file: calib_terms_by_target.R
+    text: 'survey_ages <- 2:9'
+    note: 'Ages 0-4 are left out, so the IGRA accuracy for non-US-born children under 5 changes nothing in this term'
+  - what: TB treatment duration of 9 months
+    file: param_initial.R
+    text: 'd1st <- 1/9'
+  - what: LTBI screening rate rises from 1985 to its full value in 2015
+    file: param_initial.R
+    text: 'LgtCurve(1985,2015,(PV["rLtScr"]))/12'
+  - what: Yearly change in immigrant TB prevalence after the pivot year, relative to 0.99
+    file: param_initial.R
+    text: '(future / 0.99)^seq_along(later)'
+  - what: Built-in LTBI scenario doubles screening of the high-risk group over 5 years
+    file: param_initial.R
+    text: 'LgtCurve(intv_yr,intv_yr+5,1)*rLtScrt[,2]'
+  - what: Built-in diagnosis scenario doubles the diagnosis rate over 5 years
+    file: param_initial.R
+    text: 'rDxt[,i]*LgtCurve(intv_yr,intv_yr+5,1)'
+  - what: Built-in treatment scenario halves default over 5 years
+    file: param_initial.R
+    text: 'rDeft * (1-LgtCurve(intv_yr,intv_yr+5,0.5))'
+  - what: Untreated TB targets, duration 3 years and fatality 0.9
+    file: calib_fit.R
+    text: '"tiemersma", c("duration", "fatality"), c(3, 0.9)'
+    note: 'PPML''s code. PPML''s paper cites the review for a duration of 3 years and a case fatality of 70% for smear-positive TB'
+
+# Parameters the code reads as a set. names is a pattern for their names; text
+# is searched for exactly, in file.
+parameter_groups:
+  - names: '^Dx[0-9]+$'
+    file: attendance_curve.R
+    text: 'attendance_coefficient_names(names(PV))'
+    note: read as a set, by number
+
+# What a parameter is, where the code's own comment does not say.
+parameters:
+  rLtScr:
+    note: Yearly LTBI testing rate at its full value. The LTBI treatment total is the only target that measures testing or treatment volume
+  pDefLt:
+    note: Share of people starting LTBI treatment who do not complete it. No target measures LTBI treatment completion
+  EffLt:
+    note: Effectiveness of completed LTBI treatment
+  LtbiPar1:
+    note: Shape of LTBI prevalence by age among immigrants
+  LtbiPar2:
+    note: Shape of LTBI prevalence by age among immigrants
+  TunLtbiTrend:
+    note: Tilt of the trend in LTBI prevalence among immigrants
+
+# Files the model looks for. find gives the location code searched first and,
+# where there is one, the code searched next; {loc} is the location.
+files:
+  - label: ModelInputs
+    kind: ModelInputs
+    find: ['{loc}']
+    holds: The model input object
+  - label: SingleYearLifeTable
+    kind: SingleYearLifeTable
+    find: ['{loc}']
+    holds: Mortality rates by single year of age and year; without one, a location that is not a state uses the rates in its input object
+  - label: PopCountsByAge
+    kind: PopCountsByAge
+    find: ['{loc}']
+    holds: Population by single year of age at census years, for the aging rates
+  - label: CalibDat
+    kind: CalibDat
+    find: ['{loc}']
+    holds: The location's calibration targets
+  - label: CalibDat, all states
+    kind: CalibDat
+    find: ['ST']
+    holds: National targets and published study data
+  - label: deathbyAge
+    kind: deathbyAge
+    find: ['{loc}']
+    holds: All-cause deaths by age group and year
+  - label: ParamInit
+    kind: ParamInit
+    find: ['ST', '{loc}']
+    holds: Every parameter with its prior and whether it is fitted
+  - label: StartVal
+    kind: StartVal
+    find: ['ST', '{loc}']
+    holds: Starting points for calibration
+  - label: Param
+    kind: Param
+    find: ['{loc}']
+    holds: Calibrated parameter sets in model units
+  - label: results_1
+    kind: results_1
+    find: ['{loc}']
+    holds: Base-case outputs, read by targeted testing scenarios
+  - label: Location
+    kind: Location
+    find: ['{loc}']
+    holds: The location's name and state
+
+inputs:
+  input/BgMort:
+    holds: Background mortality rates by year and age group
+    series: mortality
+  input/InitPop:
+    holds: Population in 1950 by age group and nativity
+  input/Births:
+    holds: Births by year
+    series: births
+  input/TxInputs/Def:
+    holds: TB treatment default by year
+    series: tx_default
+    read_note: 'read by position, as TxInputs[[1]]'
+  input/TxInputs/Qual:
+    holds: TB treatment quality by year
+    series: tx_quality
+    read_note: 'read by position, as TxInputs[[2]]'
+  input/NetMigrState:
+    holds: Net migration rates by age group and nativity
+  input/ImmigInputs/TotByYear:
+    holds: Immigration volume by year, in millions
+    series: immigration
+  input/ImmigInputs/AgeDist:
+    holds: Age distribution of immigrants by year
+    series: immigration_age_dist
+  input/ImmigInputs/TBBurdenImmig:
+    holds: Trend in TB prevalence among immigrants by year
+    series: immigrant_tb_trend
+  input/ImmigInputs/RR_Active_TB_Age:
+    holds: Relative risk of active TB among immigrants by age group
+  input/ImmigInputs/Func_LtbiAgeDist:
+    holds: A function for the age pattern of LTBI among immigrants
+  input/ImmigInputs/LtbiPars:
+    holds: Two parameters of the age pattern of LTBI among immigrants
+  input/ImmigInputs/PrevTrend25_34:
+    holds: Trend in LTBI prevalence among immigrants aged 25 to 34, by year
+  input/ImmigInputs/DR_TB_by_year_N:
+    holds: Drug resistance among immigrants by month, in five resistance groups
+  input/ImmigInputs/DR_TB_by_year_E:
+    holds: Drug resistance among immigrants by month, in five resistance groups
+
+targets:
+  cases_total:
+    holds: TB cases by year
+    fields: [cases_yr]
+  cases_decline:
+    holds: Cases from 1953 to 1993, the national year-to-year changes scaled to end at the location's 1993 cases
+    fields: [cases_yr, cases_prop_change_53_94]
+  cases_nativity:
+    holds: Cases by nativity, in five-year buckets
+    fields: [cases_nat_5yr]
+  cases_age:
+    holds: Cases by age group and nativity, in five-year buckets
+    fields: [cases_yr_ag_nat_5yr]
+  cases_homeless:
+    holds: Cases among people experiencing homelessness, in five-year buckets
+    fields: [hr_cases_sm]
+  cases_recent_entry:
+    holds: Cases among recently arrived non-US-born people, in five-year buckets
+    fields: [rt_fb_cases_sm, cases_yr_ag_nat]
+  tx_outcomes:
+    holds: TB treatment outcomes by year
+    fields: [tx_outcomes]
+  ltbi_prev:
+    holds: LTBI prevalence by age group and nativity, from the 2011 national survey
+    fields: [LTBI_prev_US_11_IGRA, LTBI_prev_FB_11_IGRA]
+  tb_deaths_total:
+    holds: Deaths with TB by year
+    fields: [tbdeaths]
+  tb_deaths_age:
+    holds: Deaths with TB by age group and year
+    fields: [tbdeaths_age_yr]
+  deaths_total:
+    holds: All-cause deaths by year
+    fields: [deaths_by_age]
+  deaths_age:
+    holds: All-cause deaths by age group and year
+    fields: [deaths_by_age]
+  population_census:
+    holds: Population by nativity at census years
+    fields: [pop_50_10]
+  population:
+    holds: Population by age group and nativity by year
+    fields: [pop_00_19]
+  ltbi_tx_total:
+    holds: LTBI treatment starts in 2002, with bounds
+    fields: [TLTBI_volume]
+  ltbi_tx_share:
+    holds: Shares of LTBI treatment going to non-US-born people and to people experiencing homelessness
+    fields: [TLTBI_dist]
+  homeless_pop:
+    holds: People experiencing homelessness in 2010, with bounds
+    fields: [homeless_pop]
+  recent_transmission:
+    holds: Share of cases from recent transmission, 2015 to 2018
+    fields: [rct_cases_sm]
+  borgdorff:
+    holds: Published study of the timing of TB after infection
+    fields: [borgdorff_data]
+  ferebee:
+    holds: Published cohort study of TB after infection
+    fields: [ferebee_data]
+  sutherland:
+    holds: Published cohort study of TB after infection
+    fields: [sutherland_data]
+
+# Fit rows that a term reads and that are not a target read from a file.
+fit_only:
+  population_total: the population target summed over age, by nativity and year
+  mort_dist: the simulated population's distribution across mortality risk groups in 2015-2016, against the package constant dist_gen
+  tiemersma: the duration and fatality of untreated TB, against values fixed in R/calib_fit.R

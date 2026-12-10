@@ -1,0 +1,381 @@
+# Where San Diego County's inputs and targets come from. inventory.Rmd joins
+# these entries to the items the model reads, by id.
+#
+# Rules:
+# - Sources, years and rules only. No County counts, rates or shares: this
+#   repository is public. Figures from published sources may appear.
+# - One part per span of years or ages with its own source.
+# - level is County, California, National, Published or None.
+# - kind is Direct, Stand-in, Estimate, Fill, Gap or Unused.
+#     Stand-in  another place's data is used for San Diego
+#     Estimate  built from a survey sample or a formula
+#     Fill      missing years or cells filled by a rule
+#     Gap       years the source does not cover
+#     Unused    the model does not read it
+# - checked is the date someone compared the source with what the model reads,
+#   and what they compared it with. Leave it out until that has happened.
+# - issues lists issues on TheResilientCollective/MITUS.
+# - note holds what a check found about the fit; model output and published
+#   figures only.
+
+name: San Diego County
+
+items:
+  # ---- Model inputs ---------------------------------------------------------
+  input/BgMort:
+    parts:
+      - years: 1950-1958
+        level: California
+        source: PPML's California input file
+        kind: Stand-in
+      - years: 1959-2004
+        level: California
+        source: PPML's California life table, weighted by the national population
+        kind: Stand-in
+      - years: 2005-2024
+        level: County
+        source: County death records over Census Bureau county population estimates, by age group
+        kind: Direct
+      - years: 2005-2024, ages 85 and over
+        level: County and National
+        source: Census gives 85 and over as one group; split at 95 by the national share, which for 2010-2019 is a straight line between the 2010 and 2020 censuses
+        kind: Estimate
+      - years: after 2024
+        level: None
+        source: The model's fixed yearly declines by age group
+        kind: Fill
+    checked: '2026-11-16: ages 75 and over, 2010-2016, against California rates'
+  input/InitPop:
+    parts:
+      - years: 1950
+        level: County
+        source: 1950 census 1% sample; it has no records at 95 and over, so that group is zero
+        kind: Estimate
+    checked: '2026-12-10: equal to the County''s July 2026 delivery; its total is 99.5% of the published 1950 census count (556,808)'
+  input/Births:
+    parts:
+      - years: 1950-1959
+        level: County
+        source: Annual live births from the County Assessor/Recorder/County Clerk
+        kind: Direct
+      - years: 1960-2023
+        level: County
+        source: California Health and Human Services, final births by month and county
+        kind: Direct
+      - years: 2024 and later
+        level: County and California
+        source: California Department of Finance county birth projections; after their horizon, San Diego's last share of California births times PPML's California births
+        kind: Estimate
+    checked: '2026-12-10: against the County''s input documentation'
+  input/TxInputs/Def:
+    parts:
+      - years: 1993-2011
+        level: County
+        source: A yearly rate from the County's completed and died shares, counting everyone in neither group as stopping treatment; (12 / 9) x discontinued / completed
+        kind: Estimate
+      - years: 2012 and later
+        level: County
+        source: The pooled 2007-2011 rate
+        kind: Fill
+    checked: '2026-12-08: the model''s three treatment outcomes traced in code; shares compared with California''s published outcomes'
+    issues: '#39'
+  input/TxInputs/Qual:
+    parts:
+      - years: 1993-2011
+        level: County
+        source: County share of treated cases that neither discontinued nor died. PPML's national input is the share completing treatment within 12 months, for the same years
+        kind: Direct
+      - years: after 2011
+        level: None
+        source: Held at the last year, as in PPML's paper
+        kind: Fill
+    checked: '2026-12-10: equal to the County''s July 2026 delivery, and to one minus the discontinued and died shares in the treatment outcomes target in every year'
+  input/NetMigrState:
+    parts:
+      - years: every year
+        level: California
+        source: PPML's California multipliers, the same in every year
+        kind: Stand-in
+    checked: '2026-12-10: equal to PPML''s California input files of 2021. 2026-08-09: the constant rate found to hold back population growth in fast-growing places'
+    note: In the v6 fit the same constant rate also carries growth on after it stopped. The simulated population passes the Census estimate around 2018, is 7% above it in 2024, and reaches 4.19 million in 2050
+    issues: '#21'
+  input/ImmigInputs/TotByYear:
+    parts:
+      - years: 1950-2100
+        level: California
+        source: PPML's California immigration times San Diego's share of the foreign-born population at each census
+        kind: Estimate
+      - years: 2005-2024
+        level: County
+        source: Adjusted by American Community Survey sample flows, smoothed over 3 years
+        kind: Estimate
+    checked: '2026-12-10: equal to the County''s July 2026 delivery; as a share of PPML''s California series it runs from 5.2% in 1950 to 9.3% in 2010, falls to 4.4% in 2020, and is 7.3% in every year from 2025; no published count was found to compare it with'
+  input/ImmigInputs/AgeDist:
+    parts:
+      - years: every year
+        level: California
+        source: PPML's California input file
+        kind: Stand-in
+    checked: '2026-12-10: equal to PPML''s California input files of 2021'
+  input/ImmigInputs/TBBurdenImmig:
+    parts:
+      - years: 1950-2018
+        level: California
+        source: PPML's California input file
+        kind: Stand-in
+      - years: after 2018
+        level: None
+        source: The model's fixed yearly decline, and the fixed parameters ImmigPrevFutLat and ImmigPrevFutAct after the pivot year
+        kind: Fill
+    checked: '2026-11-19: holding the trend flat after 2018 raised projected 2050 cases by about a third, in the fit of that date'
+    issues: '#18'
+  input/ImmigInputs/RR_Active_TB_Age:
+    parts:
+      - years: no years
+        level: National
+        source: PPML's input file
+        kind: Stand-in
+    checked: '2026-12-10: equal to the same element in PPML''s California input files'
+  input/ImmigInputs/Func_LtbiAgeDist:
+    parts:
+      - years: no years
+        level: National
+        source: PPML's input file
+        kind: Unused
+    checked: '2026-12-10: no read in the code that loads, calibrates or projects'
+  input/ImmigInputs/LtbiPars:
+    parts:
+      - years: no years
+        level: National
+        source: PPML's input file
+        kind: Unused
+    checked: '2026-12-10: no read in the code that loads, calibrates or projects'
+  input/ImmigInputs/PrevTrend25_34:
+    parts:
+      - years: 1950-2100
+        level: National
+        source: PPML's input file; the model builds its prevalence trend from TBBurdenImmig
+        kind: Unused
+    checked: '2026-12-10: no read in the code that loads, calibrates or projects'
+  input/ImmigInputs/DR_TB_by_year_N:
+    parts:
+      - years: monthly
+        level: National
+        source: PPML's input file
+        kind: Unused
+    checked: '2026-12-10: no read in the code that loads, calibrates or projects'
+  input/ImmigInputs/DR_TB_by_year_E:
+    parts:
+      - years: monthly
+        level: National
+        source: PPML's input file
+        kind: Unused
+    checked: '2026-12-10: no read in the code that loads, calibrates or projects'
+  file/SingleYearLifeTable:
+    parts:
+      - years: no file
+        level: None
+        source: Left out, so the model uses BgMort as given; the County's single-age rates at 85 and over rest on survey-sample population counts
+        kind: Unused
+    checked: '2026-11-16: County single-age rates at 85 and over against Census county estimates'
+  file/PopCountsByAge:
+    parts:
+      - years: 1950-2010 by decade, and 2017
+        level: County
+        source: Census and American Community Survey sample counts, with top-coded ages spread by the national age shape; missing cells set to a fixed share
+        kind: Estimate
+      - years: 2020
+        level: None
+        source: Left out, because the package's national counts end in 2018
+        kind: Gap
+    checked: '2026-12-10: equal to the County''s July 2026 delivery without its 2020 column; column sums are within 2% of the published census counts; 27 cells are missing, 21 of them at ages 83 and over in 1950'
+    note: The model reads this file only for the share of each age group in its oldest single year of age, which sets ageing rates. A missing cell there gives the fixed share 0.0198; this applies to ages 75-84 in 1950
+
+  # ---- Calibration targets --------------------------------------------------
+  target/cases_total:
+    parts:
+      - years: 1993-2023
+        level: County
+        source: County TB program case counts
+        kind: Direct
+      - years: after 2023
+        level: None
+        source: No target. The County's fact sheet publishes totals for 2024 (247) and 2025 (265)
+        kind: Gap
+    checked: '2026-12-10: equal to the County''s July 2026 delivery; equal to the County''s published totals in all ten years 2014-2023; in 4 of 31 years the total is larger than the US-born and non-US-born counts together'
+    note: The v6 fit simulates 216 cases in 2023 against 241 published, then 219 and 223 for 2024 and 2025 against 247 and 265 published
+  target/cases_decline:
+    parts:
+      - years: 1953-1993
+        level: National
+        source: National year-to-year changes in cases, scaled to end at San Diego's 1993 cases. PPML's design for every state
+        kind: Stand-in
+    checked: '2026-12-10: San Diego''s file has no such field, so the package''s national values are read'
+    note: The v6 fit simulates 14% of this target in 1953, 40% in 1973 and 105% in 1983. These years carry the lowest weight, 0.05
+  target/cases_nativity:
+    parts:
+      - years: 1994-2023
+        level: County
+        source: County yearly counts summed into five-year buckets, 1994-98 to 2019-23; 1993 and cases of unknown nativity left out
+        kind: Direct
+    checked: '2026-12-10: the yearly counts equal the County''s July 2026 delivery and the buckets sum to them'
+    note: The v6 fit is within 1% in the last two buckets for both groups. Its non-US-born share of cases in 2025 is 67.5%; the County's fact sheet gives 72%
+  target/cases_age:
+    parts:
+      - years: 1994-2023
+        level: County
+        source: County yearly counts by age and nativity summed into five-year buckets, 1994-98 to 2019-23; 1993 and cases of unknown nativity left out
+        kind: Direct
+    checked: '2026-12-10: the yearly table equals the County''s July 2026 delivery and the buckets sum to its nativity totals'
+  target/cases_homeless:
+    parts:
+      - years: 1997-2021
+        level: County
+        source: County five-year percentages times their case totals, 1997-2001 to 2017-2021; no smoothing. The yearly counts were not delivered
+        kind: Direct
+      - years: after 2021
+        level: None
+        source: No target. The County's fact sheet gives 13% of 2025 cases reporting homelessness in the past year
+        kind: Gap
+    checked: '2026-12-10: the table the model reads equals the County''s delivered percentages and totals, unchanged since the first build'
+    note: The v6 fit simulates 60% to 74% of the target in four of five buckets, and 6.9% of cases in 2025. This is the fit's fifth largest term
+  target/cases_recent_entry:
+    parts:
+      - years: 1994-2018
+        level: County
+        source: County yearly share of non-US-born cases diagnosed less than two years after arrival, pooled into five-year buckets by case count, times the bucket's non-US-born cases. The County's yearly series stops at 2018
+        kind: Direct
+      - years: after 2018
+        level: None
+        source: No target
+        kind: Gap
+    checked: '2026-12-10: the bucket shares equal the County''s delivered yearly shares pooled by case count, 1994-98 to 2014-18'
+    note: The v6 fit simulates 72% to 86% of the target in four of five buckets
+  target/tx_outcomes:
+    parts:
+      - years: 1993-2011
+        level: County
+        source: County completed and died shares; discontinued is everyone in neither group
+        kind: Estimate
+      - years: after 2011
+        level: None
+        source: No target
+        kind: Gap
+    checked: '2026-12-08: shares compared with California''s published outcomes for 2015-2021'
+  target/ltbi_prev:
+    parts:
+      - years: 2011
+        level: National
+        source: National Health and Nutrition Examination Survey 2011-2012, IGRA results by nativity in eight age groups from 5-14 to 75 and over, stored as survey-weighted positive and negative counts (Miramontes et al., PLOS ONE 2015, named in the appendix of Menzies et al., Am J Epidemiol 2018)
+        kind: Stand-in
+    checked: '2026-12-10: the tables are the same in the package''s national and state files; the age groups line up with the model''s; PPML''s paper names the survey report; the stored counts were not compared with it'
+    note: In the v6 fit, simulated prevalence among US-born people under 55 is about twice the survey's (5-14, 2.4% against 0.7%; 35-44, 3.8% against 1.7%). This is the fit's fourth largest term
+  target/tb_deaths_total:
+    parts:
+      - years: 1968-1992
+        level: None
+        source: Rows with no value
+        kind: Gap
+      - years: 1993-2025
+        level: County
+        source: County death records, any mention of TB; 2025 provisional
+        kind: Direct
+    checked: '2026-12-10: equal to the row sums of the County''s September 2026 recount, 1993-2025; the recount counts ICD-9 010-018 and ICD-10 A15-A19 in any cause field, without late effects; PPML''s national target is deaths with TB from multiple-cause records, ICD-10 A16-A19 in its paper'
+    note: The v6 fit simulates 52% of reported deaths in 1993-1999, 78% in 2000-2009, 92% in 2010-2019 and 96% in 2020-2025. This is the fit's largest term
+    issues: '#20'
+  target/tb_deaths_age:
+    parts:
+      - years: 1993-2025
+        level: County
+        source: County death records, any mention of TB, by age group; 2025 provisional
+        kind: Direct
+    checked: '2026-12-10: equal to the County''s September 2026 recount with ages 85-94 and 95 and over pooled'
+  target/deaths_total:
+    parts:
+      - years: 2005-2024
+        level: County
+        source: County death records
+        kind: Direct
+    checked: '2026-12-10: yearly totals equal the County''s July 2026 death records summed over age'
+    note: Only the last weighted year, 2024, is scored. The v6 fit simulates 99.3% of it
+  target/deaths_age:
+    parts:
+      - years: 2005-2024
+        level: County
+        source: County death records by age group, with 85 and over as one group
+        kind: Direct
+    checked: '2026-12-10: the ten age groups equal the County''s July 2026 death records summed by age'
+    note: Only the last two weighted years, 2023 and 2024, are scored
+    issues: '#29'
+  target/population_census:
+    parts:
+      - years: 1950-2010
+        level: County
+        source: Census totals by nativity; 1950 and 1960 foreign-born from census samples
+        kind: Estimate
+    checked: '2026-12-10: equal to the County''s July 2026 delivery; the totals equal the published census counts in all seven census years'
+    note: The v6 fit simulates 71% to 75% of the census population from 1960 to 1990, 85% in 2000 and 95% in 2010
+    issues: '#21'
+  target/population:
+    parts:
+      - years: 2000-2024
+        level: County
+        source: American Community Survey 1-year samples by age and nativity; 2001-2004 interpolated; missing cells at 95 and over set to zero
+        kind: Estimate
+    checked: '2026-12-10: equal to the County''s July 2026 delivery; yearly totals are within 1.5% of the Census Bureau''s county estimates from 2006 to 2024, and 1% to 4% below them from 2001 to 2005; the 95 and over cells are zero in every year'
+    note: Only 2024 is scored for the totals and 2022-2024 for the age shares. The v6 fit simulates 110% of the US-born and 97% of the non-US-born target in 2024. Its non-US-born population has 43% of the target's share at ages 0-4 and 128% at ages 75-84
+    issues: '#21'
+  target/ltbi_tx_total:
+    parts:
+      - years: 2002
+        level: California
+        source: PPML's California target (43,091 starts) times San Diego's share of California's population in 2002 (8.30%); bounds 82% to 122%, as in PPML's targets. The national figure is the geometric mean of 291,000 and 433,000 starts in 2002, from a clinic survey (Sterling et al., Am J Respir Crit Care Med 2006). No countywide count exists
+        kind: Stand-in
+    checked: '2026-12-10: the value is 0.0830 times PPML''s California target; the 51 state targets sum to the national estimate and its bounds; Census estimates give San Diego 8.32% of California in 2002; the national range matches the published abstract'
+    note: The v6 fit simulates 2,770 starts in 2002 and about 3,400 a year in the 2020s, from about 22,000 tests a year. This one figure for 2002 sets the level of LTBI testing in every later year
+  target/ltbi_tx_share:
+    parts:
+      - years: 2002
+        level: National
+        source: The package's national shares, 56.2% non-US-born and 4.8% homeless, from the same clinic survey as the LTBI treatment total (Sterling et al. 2006, named in the appendix of Menzies et al., Am J Epidemiol 2018)
+        kind: Stand-in
+    checked: '2026-12-10: San Diego''s file has none, so the package''s national values are read; PPML''s paper names the source; the two values were not compared with it'
+    note: The v6 fit simulates 62.8% non-US-born and 1.7% homeless
+  target/homeless_pop:
+    parts:
+      - years: 2010
+        level: County and National
+        source: HUD's one-night count for San Diego City and County, January 2010, times the 2010 national ratio of the one-year count to the one-night count (2.50); bounds 69% to 131%, as in PPML's national target
+        kind: Estimate
+    checked: '2026-12-09: against PPML''s population-share rule and the Regional Task Force on Homelessness yearly counts for 2019'
+  target/recent_transmission:
+    parts:
+      - years: 2015-2018
+        level: County
+        source: CDC, Reported Tuberculosis in the United States, table of counties with extensive recent transmission; 2015-2016 and 2017-2018 pooled, 129 of 754 genotyped cases
+        kind: Direct
+    checked: '2026-12-09: the San Diego rows against CDC''s 2016 and 2018 report tables'
+  target/borgdorff:
+    parts:
+      - years: no years
+        level: Published
+        source: Borgdorff et al., Int J Epidemiol 2011, timing of TB after infection; the package's table
+        kind: Direct
+    checked: '2026-12-10: San Diego''s file has none, so the package''s table is read; it is the same in the national and all-state files; PPML''s paper names the study; the table was not compared with the paper'
+    note: The v6 fit has 88% of cases within 4 years of infection against 77% in the table
+  target/ferebee:
+    parts:
+      - years: no years
+        level: Published
+        source: Ferebee and Mount, Am Rev Respir Dis 1962, and Ferebee, Bibl Tuberc 1970, TB among household contacts by year after exposure; the package's table. PPML's paper notes that the first year includes cases found at the first examination
+        kind: Direct
+    checked: '2026-12-10: San Diego''s file has none, so the package''s table is read; it is the same in the national and all-state files; PPML''s paper names the study; the table was not compared with the papers, which are not online'
+    note: The v6 fit simulates 263 cases in the first year against 355, and 258 in years 2 to 5 against 84
+  target/sutherland:
+    parts:
+      - years: no years
+        level: Published
+        source: Sutherland, TSRU Progress Report 1968, TB in the ten years after tuberculin conversion at ages 14 to 19; the package's table of calculated counts
+        kind: Direct
+    checked: '2026-12-10: San Diego''s file has none, so the package''s table is read; it is the same in the national and all-state files; PPML''s paper names the report; the table was not compared with the report, which is not online'
+    note: The v6 fit simulates 78 cases in the first year against 139
