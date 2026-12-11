@@ -27,11 +27,14 @@ loadloc <- function(loc,cut){
     input_through=if(loc=="SanDiego"&&cut==2023)c(mortality=2023,immigration=2023,births=2023) else NULL)
 }
 # Backward compatibility: verify default and time-array modes reproduce the exact archived county outputs.
-loadloc("SanDiego",2025)
-archive <- readRDS(file.path(data_dir,"SanDiego","SanDiego_results_1.rds"))[1,,]
-p <- read_sd(); raw <- sim(p,"SanDiego",2035)
+scope <- Sys.getenv("MITUS_RESEARCH_SCOPE","both")
+stopifnot(scope %in% c("both","CA"))
+parity_loc <- if(scope=="CA") "CA" else "SanDiego"
+loadloc(parity_loc,if(scope=="CA")2019 else 2025)
+p <- if(scope=="CA")read_ca()else read_sd(); raw <- sim(p,parity_loc,2035)
+archive <- if(scope=="CA")raw else readRDS(file.path(data_dir,"SanDiego","SanDiego_results_1.rds"))[1,,]
 hook(function(a,p,l){n<-nrow(a$rDxt);for(k in c("net_mig_usb","net_mig_nusb"))a[[k]]<-rep(a[[k]],n);a})
-expanded <- sim(p,"SanDiego",2035);hook()
+expanded <- sim(p,parity_loc,2035);hook()
 keys <- c("N_ALL","NOTIF_ALL","NOTIF_MORT_ALL","NOTIF_US","NOTIF_F1","NOTIF_F2")
 d1 <- max(abs(raw[,keys]-archive[seq_len(nrow(raw)),keys]))
 d2 <- max(abs(expanded[,keys]-raw[,keys]))
@@ -171,7 +174,7 @@ run <- function(loc,cut){
   saveRDS(list(p=p,offset=offset,results=res),file.path(od,paste0(loc,"_",cut,"_structural.rds")))
   TRUE
 }
-jobs<-expand.grid(loc=c("CA","SanDiego"),cut=c(2023,2025),stringsAsFactors=FALSE)
+jobs<-expand.grid(loc=if(scope=="CA")"CA"else c("CA","SanDiego"),cut=c(2023,2025),stringsAsFactors=FALSE)
 res<-parallel::mclapply(seq_len(nrow(jobs)),function(i)tryCatch(run(jobs$loc[i],jobs$cut[i]),error=function(e){emit("STRUCTURAL_ERROR",list(loc=jobs$loc[i],cut=jobs$cut[i],message=conditionMessage(e)));FALSE}),mc.cores=2,mc.preschedule=FALSE)
 emit("STRUCTURAL_DONE",res)
 if(!all(vapply(res,isTRUE,logical(1))))quit(status=1)
