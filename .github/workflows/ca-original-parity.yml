@@ -66,6 +66,7 @@ jobs:
           base <- run()
           saveRDS(base,paste0("results/",mode,"_base.rds"))
           print(dim(base))
+          print(data.frame(year=c(2027,2030,2035),cases=(base[1,c(78,81,86),"NOTIF_ALL"]+base[1,c(78,81,86),"NOTIF_MORT_ALL"])*1e6,pop=base[1,c(78,81,86),"N_ALL"]*1e6))
           # Original stored output is independent of this execution.
           if (mode=="original") {
             env <- new.env()
@@ -84,6 +85,10 @@ jobs:
           R_LIBS="$PWD/libs/original" Rscript /tmp/run.R original original
       - name: Execute adapted revision
         run: |
+          # The standalone map-calibration plotting script runs at package load and requires usmap.
+          # Exclude that non-model script from this temporary build only; preserve and hash it.
+          sha256sum adapted/R/map_calib_states.R
+          mv adapted/R/map_calib_states.R results/map_calib_states.R.excluded
           R CMD INSTALL --no-multiarch --library="$PWD/libs/adapted" adapted
           R_LIBS="$PWD/libs/adapted" Rscript /tmp/run.R adapted adapted
       - name: Compare raw outputs and matched interventions
