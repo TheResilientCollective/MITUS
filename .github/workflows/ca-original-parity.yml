@@ -25,11 +25,18 @@ jobs:
           cmp original/inst/CA/CA_ModelInputs_11-12-21.rds adapted/inst/CA/CA_ModelInputs_11-12-21.rds
           cmp original/inst/CA/CA_Param_all_15_0708.rds adapted/inst/CA/CA_Param_all_15_0708.rds
           sha256sum original/inst/CA/CA_ModelInputs_11-12-21.rds original/inst/CA/CA_Param_all_15_0708.rds original/inst/CA/CA_results_1.rda
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.2.3'
+          use-public-rspm: true
       - name: Install R dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends r-base r-base-dev r-cran-rcpp r-cran-mvtnorm r-cran-lhs r-cran-rcolorbrewer r-cran-mnormt r-cran-coda r-cran-mcmcpack
+          sudo apt-get install -y --no-install-recommends r-cran-rcpp r-cran-mvtnorm r-cran-lhs r-cran-rcolorbrewer r-cran-mnormt r-cran-coda r-cran-mcmcpack
+          echo 'R_LIBS_SITE=/usr/lib/R/site-library' >> "$GITHUB_ENV"
+          export R_LIBS_SITE=/usr/lib/R/site-library
           mkdir -p libs/original libs/adapted results
+          Rscript -e 'stopifnot(getRversion() == "4.2.3"); library(Rcpp); print(packageVersion("Rcpp"))'
           Rscript -e 'sessionInfo()'
       - name: Execute original revision
         run: |
@@ -98,8 +105,8 @@ jobs:
           compare(old,new,"original_vs_adapted")
           extract <- function(x) {
             v <- function(k) x[1,,k]
-            # model raw population and notifications in thousands
-            data.frame(year=1950:2050,population=v("N_ALL")*1000,cases=(v("NOTIF_ALL")+v("NOTIF_MORT_ALL"))*1000)
+            # model raw population and notifications in millions
+            data.frame(year=1950:2050,population=v("N_ALL")*1e6,cases=(v("NOTIF_ALL")+v("NOTIF_MORT_ALL"))*1e6)
           }
           for (mode in c("original","adapted")) {
             b <- extract(read(paste0(mode,"_base2027")))
