@@ -1,0 +1,122 @@
+name: Original California MITUS parity
+on:
+  push:
+    branches: [research/ca-original-parity-20261211]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: original
+          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          ref: e44acff2789fc9037f8cf33e1a2243e4f315b804
+          path: adapted
+          fetch-depth: 1
+      - name: Verify exact inputs and versions
+        run: |
+          git -C original rev-parse HEAD
+          git -C adapted rev-parse HEAD
+          cmp original/inst/CA/CA_ModelInputs_11-12-21.rds adapted/inst/CA/CA_ModelInputs_11-12-21.rds
+          cmp original/inst/CA/CA_Param_all_15_0708.rds adapted/inst/CA/CA_Param_all_15_0708.rds
+          sha256sum original/inst/CA/CA_ModelInputs_11-12-21.rds original/inst/CA/CA_Param_all_15_0708.rds original/inst/CA/CA_results_1.rda
+      - name: Install R dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-base r-base-dev r-cran-rcpp r-cran-mvtnorm r-cran-lhs r-cran-rcolorbrewer r-cran-mnormt r-cran-coda r-cran-mcmcpack
+          mkdir -p libs/original libs/adapted results
+          Rscript -e 'sessionInfo()'
+      - name: Execute original revision
+        run: |
+          R CMD INSTALL --no-multiarch --library="$PWD/libs/original" original
+          cat > /tmp/run.R <<'RSCRIPT'
+          args <- commandArgs(TRUE)
+          mode <- args[1]
+          root <- args[2]
+          dir.create("results",showWarnings=FALSE)
+          library(MITUS)
+          model_load("CA")
+          stopifnot(ncol(Par)==64,nrow(Par)==15)
+          cat("PARAM_ROWS ",nrow(unique(Par)),"\n")
+          # Use the first published set, duplicated solely for array shape.
+          pm <- Par[rep(1,2),,drop=FALSE]
+          # Preserve each revision's native no-change defaults and compare raw common variables.
+          run <- function(mult=1,year=2022) {
+            p <- def_prgchng(pm[1,])
+            p["start_yr"] <- year
+            p["scrn_cov"] <- mult
+            a <- list(loc="CA",ParMatrix=pm,n_cores=1,endyr=2050,prg_chng=p,ttt_list=def_ttt())
+            if ("intv_yr" %in% names(formals(OutputsInt))) a$intv_yr <- year
+            o <- do.call(OutputsInt,a)
+            stopifnot(length(dim(o))==3,dim(o)[2]==101)
+            o
+          }
+          base <- run()
+          saveRDS(base,paste0("results/",mode,"_base.rds"))
+          print(dim(base))
+          # Original stored output is independent of this execution.
+          if (mode=="original") {
+            env <- new.env()
+            load(file.path(root,"inst/CA/CA_results_1.rda"),envir=env)
+            stopifnot(exists("out",env))
+            archive <- env$out
+            print(dim(archive))
+            saveRDS(archive,"results/original_archive.rds")
+          }
+          screen_base <- run(1,2027)
+          screen <- run(2,2027)
+          saveRDS(screen_base,paste0("results/",mode,"_base2027.rds"))
+          saveRDS(screen,paste0("results/",mode,"_screen2027.rds"))
+          cat("RUN_OK ",mode,"\n")
+          RSCRIPT
+          R_LIBS="$PWD/libs/original" Rscript /tmp/run.R original original
+      - name: Execute adapted revision
+        run: |
+          R CMD INSTALL --no-multiarch --library="$PWD/libs/adapted" adapted
+          R_LIBS="$PWD/libs/adapted" Rscript /tmp/run.R adapted adapted
+      - name: Compare raw outputs and matched interventions
+        run: |
+          cat > /tmp/compare.R <<'RSCRIPT'
+          read <- function(x) readRDS(file.path("results",paste0(x,".rds")))
+          old <- read("original_base"); arc <- read("original_archive"); new <- read("adapted_base")
+          compare <- function(a,b,label) {
+            stopifnot(length(dim(a))==3,length(dim(b))==3)
+            cols <- intersect(dimnames(a)[[3]],dimnames(b)[[3]])
+            aa <- a[1,,cols]; bb <- b[1,,cols]
+            stopifnot(all(dim(aa)==dim(bb)))
+            delta <- bb-aa
+            tab <- data.frame(variable=cols,max_abs=apply(abs(delta),2,max,na.rm=TRUE),max_rel=apply(abs(delta)/pmax(abs(aa),1e-8),2,max,na.rm=TRUE))
+            write.csv(tab,paste0("results/",label,"_raw_parity.csv"),row.names=FALSE)
+            cat("PARITY",label,"common_variables",length(cols),"values",length(delta),"max_abs",max(abs(delta),na.rm=TRUE),"NA_disagreement",sum(is.na(aa)!=is.na(bb)),"\n")
+          }
+          compare(arc,old,"archive_vs_original")
+          compare(old,new,"original_vs_adapted")
+          extract <- function(x) {
+            v <- function(k) x[1,,k]
+            # model raw population and notifications in thousands
+            data.frame(year=1950:2050,population=v("N_ALL")*1000,cases=(v("NOTIF_ALL")+v("NOTIF_MORT_ALL"))*1000)
+          }
+          for (mode in c("original","adapted")) {
+            b <- extract(read(paste0(mode,"_base2027")))
+            s <- extract(read(paste0(mode,"_screen2027")))
+            b$screen_cases <- s$cases
+            b$incidence <- b$cases/b$population*100000
+            b$cases_averted <- b$cases-s$cases
+            write.csv(b,paste0("results/",mode,"_annual.csv"),row.names=FALSE)
+            cat("ANNUAL",mode,"\n")
+            print(b[b$year %in% c(2019,2020,2025,2027,2030,2035,2050),],row.names=FALSE,digits=10)
+            cat("CUMULATIVE",mode,sum(b$cases_averted[b$year>=2027 & b$year<=2035]),"\n")
+          }
+          RSCRIPT
+          Rscript /tmp/compare.R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: california-parity-evidence
+          path: results/
+          retention-days: 30
