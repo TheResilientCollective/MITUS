@@ -61,9 +61,9 @@ make_hook <- function(offset,cut,driver="none",logmult=0) {
       new<-pmin(new,old+a$ImmNon)
       ratio<-ifelse(old>0,new/old,1)
       for(k in ks)a[[k]]<-a[[k]]*ratio
-      a$ImmNon<-pmax(0,a$ImmNon+old-new)
+      a$ImmNon<-pmax(a$ImmNon+old-new,0)
     }
-    if(driver=="diagnosis")a$rDxt<-pmin(1,a$rDxt*f)
+    if(driver=="diagnosis")a$rDxt<-pmin(a$rDxt*f,1)
     a
   }
 }
