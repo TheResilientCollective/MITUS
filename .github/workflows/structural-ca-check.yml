@@ -1,0 +1,41 @@
+name: Structural CA public-data validation
+on:
+  push:
+    branches: [research/matched-structural-audit-20261211]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.2.3'
+          use-public-rspm: true
+      - name: Build isolated research variant
+        run: |
+          git rev-parse HEAD
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-cran-rcpp r-cran-mvtnorm r-cran-lhs r-cran-rcolorbrewer r-cran-mnormt r-cran-coda r-cran-mcmcpack r-cran-jsonlite
+          export R_LIBS_SITE=/usr/lib/R/site-library
+          echo 'R_LIBS_SITE=/usr/lib/R/site-library' >> "$GITHUB_ENV"
+          mkdir -p libs
+          sudo mkdir -p /data/sd-calibration-20261211/structural
+          sudo chown -R "$USER" /data/sd-calibration-20261211
+          python3 research/structural_patch.py
+          mv R/map_calib_states.R /tmp/map_calib_states.R.excluded
+          R CMD INSTALL --no-multiarch --library="$PWD/libs" .
+      - name: Retrieve official Census observations and exercise structural extension
+        env:
+          MITUS_RESEARCH_SCOPE: CA
+        run: |
+          python3 research/fetch_contemporary.py
+          R_LIBS="$PWD/libs" Rscript research/matched_structural.R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-structural-ca
+          path: /data/sd-calibration-20261211/structural/
+          retention-days: 30
