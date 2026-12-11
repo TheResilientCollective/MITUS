@@ -1,0 +1,104 @@
+name: CA notification refresh pilot
+on:
+  push:
+    branches: [research/ca-case-refresh-20261211]
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.2.3'
+          use-public-rspm: true
+      - name: Install pinned model revision
+        run: |
+          git rev-parse HEAD
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-cran-rcpp r-cran-mvtnorm r-cran-lhs r-cran-rcolorbrewer r-cran-mnormt r-cran-coda r-cran-mcmcpack
+          echo 'R_LIBS_SITE=/usr/lib/R/site-library' >> "$GITHUB_ENV"
+          export R_LIBS_SITE=/usr/lib/R/site-library
+          mkdir -p libs results
+          sha256sum R/map_calib_states.R > results/excluded_plotting_sha256.txt
+          mv R/map_calib_states.R results/map_calib_states.R.excluded
+          R CMD INSTALL --no-multiarch --library="$PWD/libs" .
+      - name: Restricted California case-target refresh and temporal check
+        run: |
+          cat > /tmp/pilot.R <<'RSCRIPT'
+          library(MITUS)
+          # Public counts, explicitly mixed source vintages pending harmonized final CDPH export.
+          # 2020 CDC MMWR 2021: https://www.cdc.gov/mmwr/volumes/71/wr/mm7112a1.htm
+          # 2021-22 CDC final 2022 Table 25: https://www.cdc.gov/tb/statistics/reports/2022/table25.htm
+          # 2023-24 CDPH 2024 Snapshot: https://www.cdph.ca.gov/Programs/CID/DCDC/Pages/TB-in-California-2024-Snapshot.aspx
+          # 2025 CDC provisional: https://www.cdc.gov/tb-data/aboutprovisionaldata/2025-provisional-data.html
+          recent <- data.frame(year=2020:2025, cases=c(1706,1749,1848,2114,2109,2150))
+          write.csv(recent,"results/public_cases.csv",row.names=FALSE)
+          model_load("CA",last_weight_year=2023)
+          setup <- MITUS:::calib_setup()
+          targets <- calib_targets("CA")
+          write.csv(targets$obs,"results/original_targets.csv",row.names=FALSE)
+          # Do not fit 2024/25 notifications; remove any future target periods.
+          targets$obs <- targets$obs[targets$obs$end<=2023 & !(targets$obs$target=="cases_total" & targets$obs$start>=2020),]
+          t <- targets$obs[targets$obs$target=="cases_total",][1,,drop=FALSE]
+          add <- t[rep(1,4),,drop=FALSE]
+          add$start <- add$end <- 2020:2023
+          add$value <- recent$cases[1:4]
+          add$total <- NA_real_
+          targets$obs <- rbind(targets$obs,add)
+          targets$estimates <- targets$estimates[is.na(targets$estimates$end)|targets$estimates$end<=2023,]
+          write.csv(targets$obs,"results/training_targets.csv",row.names=FALSE)
+          # Initialize on original CA model-unit parameters where prior families permit.
+          old <- Par[1,]
+          prior <- setup$ParamInitZ
+          nm <- rownames(prior)
+          z <- as.numeric(prior[,8]); names(z) <- nm
+          for(i in which(nm %in% names(old))) {
+            v <- old[[nm[i]]]
+            u <- if(setup$idZ0[i]) pbeta(v,prior[i,6],prior[i,7]) else if(setup$idZ1[i]) pgamma(v,prior[i,6],rate=prior[i,7]) else pnorm(v,prior[i,6],prior[i,7])
+            if(is.finite(u)) z[i] <- qnorm(pmin(1-1e-8,pmax(1e-8,u)))
+          }
+          stopifnot(all(is.finite(z)))
+          # Restricted pilot, not a full contemporary calibration; retain legacy inputs and
+          # optimize diagnosis/pandemic/immigrant trends only, using original likelihood+prior.
+          idx <- grep("^(Dx[0-9]+|TunPandemic|TunActTrend|TunLtbiTrend|ImmigVol)$",nm)
+          stopifnot(length(idx)>0)
+          cat("PILOT_PARAMETERS",paste(nm[idx],collapse=","),"\n")
+          score <- function(v) {
+            a <- z; a[idx] <- v
+            -as.numeric(MITUS:::lprior(a)+MITUS:::calib_llikelihood(a,"CA",targets,n_cores=1,calib_end_year=2023))
+          }
+          before <- score(z[idx]); cat("START_OBJECTIVE",before,"\n")
+          stopifnot(is.finite(before),before<1e11)
+          fit <- optim(z[idx],score,method="Nelder-Mead",control=list(maxit=180,reltol=1e-6,trace=1))
+          cat("END_OBJECTIVE",fit$value,"CONVERGENCE",fit$convergence,"\n")
+          stopifnot(is.finite(fit$value),fit$value<=before)
+          fitted <- z; fitted[idx] <- fit$par
+          saveRDS(list(start=z,fit=fitted,opt=fit,targets=targets,setup=setup),"results/pilot_fit.rds")
+          params <- rbind(start=MITUS:::calib_params(z,setup),pilot=MITUS:::calib_params(fitted,setup))
+          write.csv(params,"results/model_parameters.csv")
+          for(mode in rownames(params)) {
+            p <- params[mode,]
+            sim <- MITUS:::simulate_calibration(p,"CA",2035)
+            stopifnot(!is.null(sim))
+            out <- sim$out
+            y <- data.frame(year=1950:2035,cases=(out[,"NOTIF_ALL"]+out[,"NOTIF_MORT_ALL"])*1e6,population=out[,"N_ALL"]*1e6)
+            stopifnot(all(is.finite(y$cases)),all(is.finite(y$population)),all(y$population>0))
+            y <- merge(y,recent,by="year",all.x=TRUE,suffixes=c("_model","_observed"))
+            write.csv(y,paste0("results/",mode,"_annual.csv"),row.names=FALSE)
+            print(y[y$year>=2019 & y$year<=2030,])
+            test <- y[y$year %in% 2024:2025,]
+            cat("HOLDOUT_MAE",mode,mean(abs(test$cases_model-test$cases_observed)),"\n")
+          }
+          cat("NAIVE_HOLDOUT_MAE",mean(abs(recent$cases[5:6]-recent$cases[4])),"\n")
+          sessionInfo()
+          RSCRIPT
+          R_LIBS="$PWD/libs" Rscript /tmp/pilot.R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ca-case-refresh-pilot
+          path: results/
+          retention-days: 30
