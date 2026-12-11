@@ -1,0 +1,66 @@
+name: Freeze matched age-nativity observations
+on:
+  push:
+    branches: [research/age-nativity-data-20261211]
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract public ACS annual age-nativity denominators
+        run: |
+          mkdir -p results
+          python3 - <<'PY'
+          import urllib.request, csv, hashlib, math, json, pathlib, concurrent.futures
+          locs={"CA":"0400000US06","SanDiego":"0500000US06073"}
+          groups={"0-24":list(range(2,5)),"25-64":list(range(5,11)),"65+":list(range(11,13))}
+          def read_year(year):
+              url=f"https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/1YRData/acsdt1y{year}-b06001.dat"
+              with urllib.request.urlopen(url,timeout=60) as response: raw=response.read()
+              sha=hashlib.sha256(raw).hexdigest()
+              text=raw.decode("utf-8-sig")
+              lines=text.splitlines()
+              sep="|" if "|" in lines[0] else ","
+              rows=list(csv.DictReader(lines,delimiter=sep))
+              fields=list(rows[0])
+              def val(r,n,k):
+                  candidates=[f"B06001_{k}{n:03d}",f"B06001_{n:03d}{k}"]
+                  key=next((x for x in candidates if x in r),None)
+                  if key is None: raise ValueError("Unexpected ACS column layout "+str(fields[:8]))
+                  return int(r[key])
+              result=[]
+              for loc,geoid in locs.items():
+                  match=[r for r in rows if geoid in [r.get("GEO_ID"),r.get("GEOID"),r.get("GEO.id"),r.get(fields[0])]]
+                  if len(match)!=1:raise ValueError(f"{loc} {year}: expected one row, found {len(match)}")
+                  r=match[0]
+                  for age,ii in groups.items():
+                      # Three native categories: born in state, other state, or abroad as native.
+                      native=[i+d for i in ii for d in (12,24,36)]
+                      foreign=[i+48 for i in ii]
+                      for nat,ids in (("usb",native),("nusb",foreign)):
+                          e=sum(val(r,i,"E") for i in ids)
+                          moes=[val(r,i,"M") for i in ids]
+                          if any(m<0 for m in moes): raise ValueError("Unavailable MOE")
+                          result.append(dict(loc=loc,year=year,age=age,nativity=nat,population=e,moe90=round(math.sqrt(sum(m*m for m in moes)),1),source=url,sha256=sha))
+                  total=sum(x["population"] for x in result if x["loc"]==loc)
+                  assert total==val(r,1,"E"),(loc,year,total,val(r,1,"E"))
+                  print("ACS_TOTAL",loc,year,total,sum(x["population"] for x in result if x["loc"]==loc and x["nativity"]=="nusb"),flush=True)
+              print("ACS_HASH",year,sha,flush=True)
+              return result
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              result=list(pool.map(read_year,range(2021,2026)))
+          rows=[r for g in result for r in g]
+          assert len(rows)==60
+          with open("results/acs_age_nativity.csv","w") as f:
+              writer=csv.DictWriter(f,fieldnames=rows[0]);writer.writeheader();writer.writerows(rows)
+          for row in rows:print("ACS_STRATUM",json.dumps(row),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acs-age-nativity-2021-2025
+          path: results/
+          retention-days: 90
