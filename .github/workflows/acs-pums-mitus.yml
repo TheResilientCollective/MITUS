@@ -1,0 +1,24 @@
+name: Exact MITUS age-nativity ACS PUMS extraction
+on:
+  push:
+    branches: [research/age-nativity-data-20261211]
+    paths: [research/extract_pums_age_nativity.py, .github/workflows/acs-pums-mitus.yml]
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas==2.2.3 numpy==2.1.3
+      - run: python research/extract_pums_age_nativity.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mitus-pums-age-nativity-2021-2024
+          path: results/pums
+          retention-days: 90
