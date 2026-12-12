@@ -19,7 +19,7 @@ ages <- c("0-24","25-64","65+")
 nats <- c("usb","nusb")
 keys <- c("population","tb_cases","ltbi_count","tb_deaths","ltbi_tests","ltbi_tx_inits","ltbi_tx_comps")
 years <- 1950:2035
-results <- list()
+core_records <- list()
 for (sp in specs){
   model_load(sp$loc,data_dir=sp$dir,last_weight_year=sp$cut)
   if(is.null(sp$arm)){
@@ -77,13 +77,13 @@ for (sp in specs){
   write.csv(a,file.path(out,paste0(sp$id,"_annual.csv")),row.names=FALSE)
   write.csv(s,file.path(out,paste0(sp$id,"_scenarios.csv")),row.names=FALSE)
   write.csv(subset_age,file.path(out,paste0(sp$id,"_strata.csv")),row.names=FALSE)
-  results[[sp$id]]<-list(b=subset_age,z=z,s=s,annual=a)
+  core_records[[sp$id]]<-list(b=subset_age,z=z,s=s,annual=a)
 }
 # Reconcile the previously reported deployed standardisation before computing
 # matched contemporary rate differences. In each pair apply CA rates to SD's
 # own six age-nativity stratum populations, not to a different vintage.
 compare<-function(ca,sd){
- a<-results[[ca]]$b;b<-results[[sd]]$b
+ a<-core_records[[ca]]$b;b<-core_records[[sd]]$b
  d<-merge(a,b,by=c("year","age","nativity"),suffixes=c("_CA","_SD"))
  stopifnot(nrow(d)==length(years)*6)
  d$expected_CA_cases<-d$tb_cases_CA/d$population_CA*d$population_SD
@@ -96,13 +96,13 @@ compare<-function(ca,sd){
  f$ratio<-f$tb_cases_SD/f$expected_CA_cases
  # Reweight CA baseline and intervention separately to the same fixed SD baseline
  # denominators. This is a standardised contrast, not a county simulation.
- ss<-lapply(names(results[[ca]]$z),function(s){
-   c<-results[[ca]]$z[[s]];c<-c[c$age %in% ages & c$nativity %in% nats,]
+ ss<-lapply(names(core_records[[ca]]$z),function(s){
+   c<-core_records[[ca]]$z[[s]];c<-c[c$age %in% ages & c$nativity %in% nats,]
    r<-merge(d,c[c$year>=2027,c("year","age","nativity","population","tb_cases")],by=c("year","age","nativity"))
    exp<-sum(r$tb_cases/r$population*r$population_SD)
    base<-sum(r$expected_CA_cases)
    data.frame(scenario=s,CA_standardized_baseline=base,CA_standardized_cases_averted=base-exp,
-              SD_cases_averted=results[[sd]]$s$cases_averted[match(s,results[[sd]]$s$scenario)])
+              SD_cases_averted=core_records[[sd]]$s$cases_averted[match(s,core_records[[sd]]$s$scenario)])
  })
  ss<-do.call(rbind,ss)
  emit("CORE_PAIR",list(CA=ca,SD=sd,years=f[f$year %in% c(2025,2027,2030,2035),],interventions=ss,strata2030=d[d$year==2030,]))
@@ -112,5 +112,5 @@ compare<-function(ca,sd){
 compare("CA_inherited","SD_deployed")
 compare("CA_2025_native","SD_2025_native")
 compare("CA_2025_floor","SD_2025_floor")
-saveRDS(results,file.path(out,"core_results.rds"))
-emit("CORE_DONE",list(models=length(results),scenario_definitions=5,pairs=3))
+saveRDS(core_records,file.path(out,"core_results.rds"))
+emit("CORE_DONE",list(models=length(core_records),scenario_definitions=5,pairs=3))
